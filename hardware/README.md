@@ -14,12 +14,14 @@
 | `birdbox-enclosure-base.stl` | Base tray: button holes, paper slot, the hatch for the cover, and blocks for the printer plate and side screws | Bottom down, no supports |
 | `birdbox-enclosure-front.stl` | Front panel with the bird hole and the servo assembly's frame, with its rack printed in place | Front face down, organic supports for the rack only |
 | `birdbox-enclosure-side-left.stl` / `-side-right.stl` | Side panels: roof rail, back-plate boss, vents; the right one carries the Modulino Buzzer | Outside face down, no supports |
-| `birdbox-enclosure-back.stl` | Back plate: hangs on the wall, carries the UNO Q and the spare mic cable | Wall side down, no supports |
+| `birdbox-enclosure-back.stl` | Back plate: hangs on the wall, carries the UNO Q and the spare mic cable. The outside has the setup Wi-Fi QR code and a BIRDBOX label in the bottom corner | Wall side down, no supports. Print it in a light colour |
+| `birdbox-enclosure-back.sc` | SolidCraft model of the back plate, where the QR code and label were added | |
 | `birdbox-enclosure-roof.stl` | Sloping roof, with zip-tie stubs underneath for the hub | Top face down, no supports |
 | `birdbox-enclosure-printer-plate.stl` | Plate the printer clamps into, face down above the base | Top face down |
 | `birdbox-enclosure-cover.stl` | Flush cover over the printer's paper door | Top face down |
 | `birdbox-enclosure-*.step` | Editable models of the eight parts, in their assembled positions | |
-| `birdbox-enclosure.py` | Parametric FreeCAD script that makes all of the above | |
+| `birdbox-enclosure.py` | Parametric FreeCAD script that makes all of the above, except the back plate's QR code and label | |
+| `qr.py` | Small QR code encoder used to draw the back plate's code | |
 | `drawings/*.png` | Annotated sections: where every part and cable goes, and the clearances and fits | |
 
 ## Printed enclosure
@@ -42,7 +44,7 @@ front panel and blocks on the base, with countersunk M3 screws from outside.
 | Base, front | Two or four 16 mm panel-mount push buttons ([The Pi Hut](https://thepihut.com/products/16mm-panel-mount-momentary-pushbutton-black)) in a row, and behind them the paper slot, which is in the cover |
 | Base, middle | CSN-A2 panel printer, face down with its paper slot to the front, clamped into the printer plate. A flush cover hides its paper door. |
 | Under the roof | Arduino USB-C Hub (TPX00241), zip-tied up to two stubs on the roof's underside with its Ethernet end to the front, so it lifts off with the roof. The USB-C ports (power in, mic) face left, the USB-A ports face right. |
-| Back plate | UNO Q on 8 mm standoffs, component side forward, USB-C to the left. Two spool posts low down for the spare mic cable, two notches in the bottom edge for the mic and power cables, and a keyhole for the wall screw. |
+| Back plate | UNO Q on 8 mm standoffs, component side forward, USB-C to the left. Two spool posts low down for the spare mic cable, two notches in the bottom edge for the mic and power cables, and a keyhole for the wall screw. Outside, the setup Wi-Fi QR code and a BIRDBOX label (see [Back plate QR code](#back-plate-qr-code)). |
 | Right side | Modulino Buzzer on 5 mm standoffs near the back, 14.5 mm from the back plate so its Qwiic cable to the UNO Q is short, with a grille through the side behind it |
 | Base, back | Cable-tie slots for the printer's USB power breakout, and vent slots |
 
@@ -90,6 +92,30 @@ them round with the setting that flips the receipt 180°.
 The Arduino hub was chosen over the Acasis 6-in-1 because its datasheet gives the
 dimensions and port positions to design around; the Acasis listings don't. The
 Acasis hangs off the same stubs.
+
+### Back plate QR code
+
+The outside of the back plate has a QR code that joins the BirdBox's setup
+Wi-Fi (`WIFI:T:nopass;S:BirdBox-Setup;;`), with BIRDBOX in bold letters below it,
+both in the bottom corner on the left as you look at the back. The code is 37.5 mm
+square (25 × 25 modules of 1.5 mm, about four widths of a 0.4 mm nozzle, at error
+correction level L) and the letters are 10 mm tall.
+
+The dark modules and the letters are flush with the face, and the ground around
+them is cut 1.2 mm deep, so the face still prints flat on the bed. To colour them, print
+the back in a light colour and wipe a dark marker flat across the face: it marks
+the flush tops and stays out of the recesses. A broad chisel-tip marker held flat,
+or a small foam roller with acrylic paint, is quickest; a fine marker can touch up
+single modules. Let it dry before you scan it.
+
+`drawings/7-back-qr.png` shows how it looks coloured in: that render scans. The face
+is against the wall once the box is hung, so scan it during setup.
+
+The QR code and label were added in SolidCraft (`birdbox-enclosure-back.sc`), on
+top of the plate the script makes, so the script's `FINISHED_IN_SOLIDCRAFT` keeps
+it from overwriting the back plate's STL and STEP. To change the network name,
+encode the new text with `qr.py` (`python3 qr.py "WIFI:T:nopass;S:NewName;;"`
+prints it), then redraw the `QRModules` sketch in the SolidCraft model to match.
 
 ### Print
 
