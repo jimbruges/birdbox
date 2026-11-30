@@ -21,6 +21,7 @@ from __future__ import annotations
 import re
 import sys
 import threading
+import time
 from datetime import datetime
 from pathlib import Path
 
@@ -35,7 +36,19 @@ import arduino_cloud  # noqa: E402
 logger = Logger("Receiver")
 
 POLL_SECONDS = 5.0
+NAME_REFRESH_S = 120.0      # how often the sending Thing's name is read again (it can be renamed)
 THING_ID = re.compile(r"[A-Za-z0-9-]{8,64}")
+
+
+def _location(lat: object, lon: object) -> tuple[float, float] | None:
+    """The sender's latitude and longitude, or None when they're missing or not set (0, 0)."""
+    try:
+        lat, lon = float(lat), float(lon)
+    except (TypeError, ValueError):
+        return None
+    if (lat, lon) == (0.0, 0.0) or not (-90 <= lat <= 90 and -180 <= lon <= 180):
+        return None
+    return lat, lon
 
 
 class Receiver:
@@ -48,6 +61,8 @@ class Receiver:
         self._stop = threading.Event()
         self.thing_id = ""
         self.thing_name: str | None = None        # the sending Thing's name, for receipts
+        self._name_read_at = 0.0
+        self.location: tuple[float, float] | None = None   # its latitude and longitude, when it has them
         self.received = 0
         self.checked_at: str | None = None
         self.last_error: str | None = None
@@ -67,6 +82,8 @@ class Receiver:
             self._halt()
             self.thing_id = thing_id
             self.thing_name = None
+            self._name_read_at = 0.0
+            self.location = None
             self.received = 0
             self.last_error = None
             self.sender_last = None
@@ -102,10 +119,15 @@ class Receiver:
             stop.wait(POLL_SECONDS)
 
     def _check(self) -> None:
-        if self.thing_name is None:
+        if self.thing_name is None or time.monotonic() - self._name_read_at > NAME_REFRESH_S:
             try:                                    # only for labels: never stops the birds
                 thing = arduino_cloud.api("GET", f"/iot/v2/things/{self.thing_id}")
-                self.thing_name = str(thing.get("name") or "") or None if isinstance(thing, dict) else None
+                name = str(thing.get("name") or "") if isinstance(thing, dict) else ""
+                if name and name != self.thing_name:
+                    if self.thing_name:
+                        logger.info(f"The sending Thing is now called {name!r}")
+                    self.thing_name = name
+                self._name_read_at = time.monotonic()
             except RuntimeError:
                 pass
         props = {p["name"]: p.get("last_value") for p in
@@ -115,6 +137,7 @@ class Receiver:
         stamp = str(props.get("last_detection_at") or "")
         self.sender_last = {"species": species, "scientific": scientific, "at": stamp,
                             "confidence": props.get("last_confidence")}
+        self.location = _location(props.get("latitude"), props.get("longitude"))
         if not stamp or not scientific:
             return                                  # the sender hasn't heard anything yet
         if self._seen is None:
@@ -134,6 +157,7 @@ class Receiver:
         self._on_detection(detection)
 
     def status(self) -> dict:
-        return {"thing_id": self.thing_id, "thing_name": self.thing_name, "running": self.running, "received": self.received,
+        return {"thing_id": self.thing_id, "thing_name": self.thing_name, "location": self.location,
+                "running": self.running, "received": self.received,
                 "checked_at": self.checked_at, "last_error": self.last_error,
                 "sender_last": self.sender_last}

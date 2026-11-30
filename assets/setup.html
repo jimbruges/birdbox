@@ -411,6 +411,7 @@
   // --- Steps ---------------------------------------------------------------
   const steps = [
     { id: "welcome", title: "Welcome", render: stepWelcome },
+    { id: "wifi", title: "Wi-Fi", render: stepWifi },
     { id: "cloud", title: "Arduino Cloud", render: stepCloud },
     { id: "board", title: "Board and power", render: stepBoard },
     { id: "listen", title: "Listening", render: stepListen },
@@ -440,6 +441,74 @@
       tip(["Every step saves as you go, and you can skip any part you don't have. Come back to this page any time from the ",
         h("a", { href: "/" }, "debug page"), "."]),
     );
+  }
+
+  async function stepWifi(main) {
+    main.append(h("h2", {}, "Wi-Fi"),
+      h("p", { class: "lead" }, "BirdBox needs Wi-Fi for Arduino Cloud, bird pictures and descriptions. When it can't find a saved network, it makes its own hotspot so you can set Wi-Fi up from a phone."),
+      figure("setup/roof-underside.png", "The hub under the roof: Ethernet works too, if you'd rather run a cable"));
+    const body = h("div", {});
+    main.append(body);
+    let w;
+    try { w = await api("/api/wifi"); } catch (e) { body.append(check("bad", "Couldn't check Wi-Fi", e.message)); return; }
+    if (!w.installed) {
+      body.append(check("warn", "The Wi-Fi helper isn't installed",
+        "It's needed for the hotspot and for choosing Wi-Fi here. The board can still join Wi-Fi set up in App Lab."),
+        tip(["Install it once, on the board (in App Lab's terminal, or over SSH):", h("pre", {}, w.install || "sudo sh tools/wifi/install.sh"),
+          "Then reload this page."]));
+      return;
+    }
+    if (w.mode === "hotspot") {
+      body.append(check("warn", `On its own hotspot, ${w.hotspot.ssid}`, "Choose your Wi-Fi below. The box leaves the hotspot to join it."));
+    } else if (w.connection) {
+      body.append(check("ok", `Connected to ${w.connection}`, [w.signal != null ? `Signal ${w.signal}%` : null, w.ip ? `address ${w.ip}` : null].filter(Boolean).join(", ")));
+    } else {
+      body.append(check("bad", "No network", "If no saved network comes back in a few minutes, the hotspot starts."));
+    }
+    if (w.last_error) body.append(check("bad", w.last_error));
+    const list = h("div", {});
+    const form = h("div", {});
+    body.append(h("h3", {}, w.connection ? "Join a different network" : "Join your Wi-Fi"),
+      h("div", { class: "row" }, btn("Find networks", find, !w.connection)), list, form);
+
+    function join(ssid, secure) {
+      const name = h("input", { type: "text", value: ssid, placeholder: "Network name", autocomplete: "off" });
+      const pass = h("input", { type: "password", placeholder: "Password", autocomplete: "off" });
+      const hidden = h("input", { type: "checkbox", id: "wifiHidden" });
+      form.replaceChildren(
+        h("div", { class: "row" }, h("label", { class: "k" }, "Network"), name),
+        secure === false ? null : h("div", { class: "row" }, h("label", { class: "k" }, "Password"), pass),
+        ssid ? null : h("div", { class: "row" }, hidden, h("label", { for: "wifiHidden" }, "It's a hidden network (it doesn't show up in the list)")),
+        h("div", { class: "row" }, btn("Save for later", async () => {
+          if (!name.value.trim()) { toast("Enter the network's name", true); return; }
+          try {
+            await api("/api/wifi/save", { ssid: name.value.trim(), password: pass.value, hidden: hidden.checked });
+            form.replaceChildren(check("ok", `Saved ${name.value.trim()}`, "The box joins it by itself when it's in range, and stays on its current network meanwhile."));
+          } catch (e) { toast(e.message, true); }
+        }), btn("Connect", async () => {
+          if (!name.value.trim()) return;
+          try {
+            await api("/api/wifi/connect", { ssid: name.value.trim(), password: pass.value, hidden: hidden.checked });
+            const host = `${(w.hotspot.ssid || "").replace("BirdBox-", "")}.local`;
+            form.replaceChildren(tip(w.mode === "hotspot"
+              ? `Joining ${name.value.trim()}. The hotspot closes now: put your phone back on ${name.value.trim()} and open http://${host}:7000/setup.html to carry on. If the box can't join, the hotspot comes back in about a minute.`
+              : `Joining ${name.value.trim()}. If the box's address changes, find it at http://${host}:7000.`));
+          } catch (e) { toast(e.message, true); }
+        }, true)));
+      (ssid ? pass : name).focus();
+    }
+
+    async function find() {
+      list.replaceChildren(h("p", { class: "lead" }, "Looking…"));
+      try {
+        const r = await api("/api/wifi/scan");
+        list.replaceChildren(h("div", { class: "choices" },
+          r.networks.filter((n) => !n.in_use).map((n) => h("button", { type: "button", class: "choice", onclick: () => join(n.ssid, n.secure) },
+            h("b", {}, n.ssid), h("span", {}, `Signal ${n.signal}%${n.secure ? "" : ", open"}`))),
+          h("button", { type: "button", class: "choice", onclick: () => join("", true) }, h("b", {}, "Another network"), h("span", {}, "Hidden, or not listed"))));
+      } catch (e) { list.replaceChildren(check("bad", "Couldn't look for networks", e.message)); }
+    }
+    if (!w.connection) find();
   }
 
   async function stepCloud(main) {

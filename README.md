@@ -491,6 +491,27 @@ Set a button's pin to *Not used* to turn it off.
 The plan and the ideas tested along the way are in
 [docs/plan-v2-printer.md](docs/plan-v2-printer.md).
 
+## Wi-Fi and the setup hotspot (v3)
+
+Install the Wi-Fi helper once, on the board:
+
+```bash
+cd ~/ArduinoApps/birdbox && sudo sh tools/wifi/install.sh
+```
+
+Then, whenever the box can't find a saved Wi-Fi network for a couple of minutes (a
+new house, a changed password), it starts an open hotspot called
+**BirdBox-<board name>**. Join it from a phone: a sign-in page opens on the BirdBox
+debug page, where the **Wi-Fi** card lists the networks around and joins one with
+its password. With a printer, the box also prints a slip saying what to join. When
+the hotspot isn't used for 5 minutes, the box tries its saved networks again, so a
+router that was off comes back by itself.
+
+The debug page's Wi-Fi card (and the wizard's Wi-Fi step) also work on your normal
+network: see the signal, join another network, forget one, or start the hotspot by
+hand. `sudo sh tools/wifi/install.sh --uninstall` removes it all. Details in
+[docs/plan-v3.md](docs/plan-v3.md#wi-fi-hotspot-and-captive-portal).
+
 ## Setup wizard (v3)
 
 Open `http://<board-ip>:7000/setup.html` (or **Setup wizard** at the top of the debug

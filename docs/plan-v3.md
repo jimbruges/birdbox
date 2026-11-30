@@ -92,8 +92,22 @@ variables on the device, hence the API and its key.
 **Both mode** keeps the two apart. The detection log has a `source` column (`local`
 or `cloud`; older logs become `local`), and every count, card and summary is for one
 source. The other unit's birds aren't counted in this unit's Cloud variables. They
-sing and move the bird only with `cloud_birds_act` on, and their receipts say
-"Heard by" and the other unit's Thing name.
+sing and move the bird only with `cloud_birds_act` on.
+
+**Receipts from another BirdBox** (Both mode, and every receipt in receiver mode)
+start with a black *dispatch band*: a broadcast icon, **FROM <its Thing name>**, its
+distance and direction from this box ("206 km S"), and where it is ("near Great
+Gransden"). Scroll lines get a black tag with its name over the leader dots. About
+7 mm more paper per card or summary. Chosen from three mockups (a band, a
+postmark footer and a single quiet line).
+
+- **Where:** the other unit's `latitude` and `longitude` Cloud variables, read with
+  its last bird. Left out when they're not set (0, 0).
+- **Place name:** `places.py` asks OpenStreetMap's Nominatim once per location (at
+  village level), in the background, and caches the answer in `data/places.json`.
+  Until it's known, or offline, the band shows the coordinates instead.
+- **Distance:** worked out on the board from both locations; left out when this box
+  has no location set.
 
 **Four buttons.** The enclosure has four holes. Buttons 1 and 2 default to this
 unit's card and summary on D2 and D3. Buttons 3 and 4 are optional, unused by
@@ -160,6 +174,47 @@ the error), its last bird, today's count and species, its recent birds, and its 
 preview and **Print this** for its bird card, daily summary and scroll line. In
 receiver mode those are this unit's log (it logs the other unit's birds as its own),
 so birds from before the switch to receiver mode appear there too.
+
+## Wi-Fi, hotspot and captive portal
+
+The app's container can't manage the board's Wi-Fi, so a small helper runs on the
+board itself: `tools/wifi/birdbox_wifi.py`, installed as the `birdbox-wifi` service
+by `sudo sh tools/wifi/install.sh` (Python standard library and NetworkManager's
+`nmcli`, nothing to download). The service runs as the `arduino` user, which
+NetworkManager lets scan, connect and share Wi-Fi; root is only needed to install it.
+
+- **When:** no Wi-Fi or Ethernet connection for 90 s after start-up, or for 3 min
+  after losing one (a router restarting), and the board starts an open hotspot,
+  `BirdBox-<hostname>`, on 10.42.0.1.
+- **Captive portal:** the installer adds `address=/#/10.42.0.1` to NetworkManager's
+  hotspot DNS (`/etc/NetworkManager/dnsmasq-shared.d/birdbox-portal.conf`), so every
+  name a phone looks up points at the board, and the helper answers on port 80 with a
+  redirect to the debug page's Wi-Fi card (`http://10.42.0.1:7000/#wifi`). If the app
+  isn't running, port 80 shows the helper's own one-page Wi-Fi form instead. On the
+  home network, port 80 just redirects to the debug page.
+- **Joining:** the hotspot closes, the board joins the chosen network, and on failure
+  (wrong password, out of range) the hotspot comes back within about a minute with the
+  reason shown. A new network that failed isn't kept.
+- **Saving for later:** a network that's out of range now (another house, a router not set up yet) can be
+  saved with **Save for later**, on the debug page, the wizard or the hotspot's own page. It's stored as a
+  NetworkManager profile that joins by itself when it's in range (WPA/WPA2 with a password, open without;
+  tick "hidden network" for one that doesn't broadcast its name). Saving a name again replaces it.
+- **Retrying:** when nobody has used the hotspot for 5 minutes (the debug page counts
+  as using it), it closes for 40 s so NetworkManager can rejoin a saved network.
+- **App:** `python/wifi.py` talks to the helper over `data/wifi.sock` (the app folder
+  is shared with the container). `/api/wifi/*` routes back the debug page's Wi-Fi card
+  and the wizard's Wi-Fi step. Without the helper they say how to install it.
+- **Slip:** with a printer, the app prints the hotspot's name and address when the
+  hotspot starts.
+
+Trade-offs: the hotspot is open, so while it's up anyone nearby can choose this box's
+Wi-Fi network (only then: on the home network port 80 refuses changes). Phones may say
+the hotspot has no internet; that's expected.
+
+Tested in `--dry-run` (the helper's API, portal redirects, fallback page and failed
+join, without touching the network) and through the app and both pages. Not yet tried
+for real: the hotspot itself, a phone's sign-in sheet, and joining from it, since
+doing that here would have taken the board off the network this was built over.
 
 ## New settings (debug page and wizard; saved on the board, not Cloud variables)
 

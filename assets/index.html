@@ -114,6 +114,15 @@
   .other-recent { margin: 6px 0 0; padding: 0; list-style: none; font-variant-numeric: tabular-nums; }
   .other-recent li { display: flex; gap: 10px; padding: 4px 0; border-top: 1px solid var(--line); }
   .other-recent li span:last-child { margin-left: auto; color: var(--muted); }
+  .wifi-banner { background: var(--bar); color: var(--ink); border-radius: 8px; padding: 10px 12px; margin: 6px 0; }
+  .wifi-banner.bad { background: none; border: 1px solid var(--bad); color: var(--bad); }
+  .wifi-list { list-style: none; margin: 4px 0; padding: 0; }
+  .wifi-list li { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 6px 0; border-top: 1px solid var(--line); }
+  .wifi-list li .name { flex: 1 1 160px; min-width: 0; overflow-wrap: anywhere; }
+  .wifi-list li .meta { color: var(--muted); font-size: 13px; }
+  .wifi-join input { flex: 1 1 200px; font: inherit; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); }
+  .wifi-more { margin-top: 8px; }
+  .wifi-more summary { cursor: pointer; color: var(--muted); }
   .setup-problems { margin: 8px 0 0; padding: 0; list-style: none; }
   .setup-problems li { margin: 4px 0; }
   .setup-problems li::before { content: "! "; font-weight: 700; }
@@ -256,6 +265,39 @@
 </section>
 
 <div id="panels" class="grid">
+
+  <section class="card wide" id="wifi">
+    <div class="other-head">
+      <h2>Wi-Fi</h2>
+      <span class="pill" id="wifiState">checking…</span>
+      <span class="muted" id="wifiDetail"></span>
+    </div>
+    <div class="wifi-banner" id="wifiBanner" hidden></div>
+    <div class="row">
+      <button type="button" id="wifiScan">Find networks</button>
+      <span class="muted" id="wifiScanInfo"></span>
+    </div>
+    <ul class="wifi-list" id="wifiList"></ul>
+    <form class="wifi-join" id="wifiJoin" hidden>
+      <div class="row"><label for="wifiSsid">Network</label><input id="wifiSsid" type="text" autocomplete="off" required></div>
+      <div class="row" id="wifiPassRow"><label for="wifiPass">Password</label><input id="wifiPass" type="password" autocomplete="off"></div>
+      <div class="row" id="wifiHiddenRow"><input id="wifiHidden" type="checkbox"><label for="wifiHidden" style="min-width:0">It's a hidden network (it doesn't show up in the list)</label></div>
+      <div class="row">
+        <button type="submit" class="primary">Connect</button>
+        <button type="button" id="wifiSave">Save for later</button>
+        <button type="button" id="wifiCancel">Cancel</button>
+      </div>
+      <div class="muted" id="wifiSaveHint">Save for later stores a network that's out of range now. The box joins it by itself when it's nearby, and stays on this one meanwhile.</div>
+    </form>
+    <details class="wifi-more">
+      <summary>Saved networks and hotspot</summary>
+      <ul class="wifi-list" id="wifiSaved"></ul>
+      <div class="row">
+        <button type="button" id="wifiHotspot">Start the hotspot now</button>
+        <span class="muted" id="wifiHotspotInfo">The box leaves this Wi-Fi and makes its own, to set up from a phone. It comes back to a saved network after 5 minutes unused.</span>
+      </div>
+    </details>
+  </section>
 
   <section class="card wide" id="otherCard" hidden>
     <div class="other-head">
@@ -527,6 +569,177 @@
     }));
   }
 
+  // --- Wi-Fi ------------------------------------------------------------------
+  let wifiStatus = null;
+
+  function bars(signal) {
+    return signal >= 70 ? "▂▄▆█" : signal >= 45 ? "▂▄▆" : signal >= 20 ? "▂▄" : "▂";
+  }
+
+  function renderWifi(w) {
+    wifiStatus = w;
+    const state = $("wifiState"), detail = $("wifiDetail"), banner = $("wifiBanner");
+    const controls = [$("wifiScan"), $("wifiHotspot")];
+    banner.hidden = true;
+    banner.className = "wifi-banner";
+    if (!w || !w.installed) {
+      state.textContent = "not set up";
+      state.className = "pill warn";
+      detail.textContent = "";
+      banner.hidden = false;
+      banner.textContent = `Wi-Fi setup from this page, and a hotspot when there's no known Wi-Fi, need the BirdBox Wi-Fi helper. Install it once on the board: ${(w && w.install) || "sudo sh tools/wifi/install.sh"}`;
+      controls.forEach((b) => { b.disabled = true; });
+      return;
+    }
+    controls.forEach((b) => { b.disabled = false; });
+    const mode = w.mode;
+    if (mode === "hotspot") {
+      state.textContent = "hotspot on";
+      state.className = "pill warn";
+      detail.textContent = `${w.hotspot.ssid} · ${w.hotspot.ip}`;
+      banner.hidden = false;
+      banner.textContent = "This box has no Wi-Fi yet. Choose your network below and enter its password." +
+        " You'll be disconnected from the hotspot while it joins; then put your phone back on that network and open " +
+        `http://${(w.hotspot.ssid || "BirdBox-birdbox").replace("BirdBox-", "")}.local:7000`;
+      $("wifiHotspot").textContent = "Stop the hotspot";
+    } else {
+      $("wifiHotspot").textContent = "Start the hotspot now";
+      if (mode === "connecting") {
+        state.textContent = "joining…";
+        state.className = "pill";
+        detail.textContent = "";
+      } else if (w.connection) {
+        state.textContent = w.via === "ethernet" ? "Ethernet" : "connected";
+        state.className = "pill ok";
+        detail.textContent = `${w.connection}${w.signal != null ? ` ${bars(w.signal)} ${w.signal}%` : ""}${w.ip ? ` · ${w.ip}` : ""}`;
+      } else {
+        state.textContent = "no network";
+        state.className = "pill bad";
+        detail.textContent = "The hotspot starts if no saved network comes back in a few minutes.";
+      }
+    }
+    if (w.last_error) {
+      banner.hidden = false;
+      banner.className = "wifi-banner bad";
+      banner.textContent = w.last_error;
+    }
+  }
+
+  async function refreshWifi() {
+    try { renderWifi(await api("/api/wifi")); } catch (_) { /* next tick */ }
+  }
+
+  function showJoin(ssid, secure) {
+    const form = $("wifiJoin");
+    form.hidden = false;
+    $("wifiSsid").value = ssid || "";
+    $("wifiSsid").readOnly = !!ssid;
+    $("wifiPassRow").hidden = secure === false;
+    $("wifiPass").value = "";
+    $("wifiHiddenRow").hidden = !!ssid;          // only for a network typed in
+    $("wifiHidden").checked = false;
+    (ssid ? $("wifiPass") : $("wifiSsid")).focus();
+  }
+
+  async function scanWifi() {
+    $("wifiScanInfo").textContent = "Looking…";
+    $("wifiScan").disabled = true;
+    try {
+      const r = await api("/api/wifi/scan");
+      const list = $("wifiList");
+      list.replaceChildren(...r.networks.map((n) => {
+        const li = document.createElement("li");
+        const name = document.createElement("span");
+        name.className = "name";
+        name.textContent = n.ssid + (n.in_use ? " (connected)" : "");
+        const meta = document.createElement("span");
+        meta.className = "meta";
+        meta.textContent = `${bars(n.signal)} ${n.signal}%${n.secure ? " · 🔒" : " · open"}`;
+        li.append(name, meta);
+        if (!n.in_use) {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.textContent = "Join";
+          b.addEventListener("click", () => showJoin(n.ssid, n.secure));
+          li.append(b);
+        }
+        return li;
+      }));
+      const other = document.createElement("li");
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = "Another network (hidden, or not listed)";
+      b.addEventListener("click", () => showJoin("", true));
+      other.append(b);
+      list.append(other);
+      $("wifiScanInfo").textContent = wifiStatus && wifiStatus.mode === "hotspot"
+        ? "Networks seen just before the hotspot started." : `${r.networks.length} found`;
+      $("wifiSaved").replaceChildren(...r.saved.map((n) => {
+        const li = document.createElement("li");
+        const name = document.createElement("span");
+        name.className = "name";
+        name.textContent = n.name;
+        const f = document.createElement("button");
+        f.type = "button";
+        f.textContent = "Forget";
+        f.addEventListener("click", () => {
+          if (!confirm(`Forget ${n.name}? The box won't join it by itself any more.`)) return;
+          api("/api/wifi/forget", { name: n.name }).then(() => { toast(`Forgot ${n.name}`); scanWifi(); })
+            .catch((e) => toast(e.message, true));
+        });
+        li.append(name, f);
+        return li;
+      }));
+    } catch (e) {
+      $("wifiScanInfo").textContent = e.message;
+    } finally {
+      $("wifiScan").disabled = false;
+    }
+  }
+
+  function setupWifi() {
+    $("wifiScan").addEventListener("click", scanWifi);
+    $("wifiCancel").addEventListener("click", () => { $("wifiJoin").hidden = true; });
+    $("wifiSave").addEventListener("click", () => {
+      const ssid = $("wifiSsid").value.trim();
+      if (!ssid) { toast("Enter the network's name", true); return; }
+      api("/api/wifi/save", { ssid, password: $("wifiPass").value, hidden: $("wifiHidden").checked }).then(() => {
+        $("wifiJoin").hidden = true;
+        $("wifiPass").value = "";
+        toast(`Saved ${ssid}. The box joins it when it's in range.`);
+        scanWifi();                               // refresh the saved list
+      }).catch((e) => toast(e.message, true));
+    });
+    $("wifiJoin").addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      const ssid = $("wifiSsid").value.trim();
+      if (!ssid) return;
+      api("/api/wifi/connect", { ssid, password: $("wifiPass").value, hidden: $("wifiHidden").checked }).then(() => {
+        $("wifiJoin").hidden = true;
+        $("wifiPass").value = "";
+        toast(`Joining ${ssid}…`);
+        const onHotspot = wifiStatus && wifiStatus.mode === "hotspot";
+        const banner = $("wifiBanner");
+        banner.hidden = false;
+        banner.className = "wifi-banner";
+        banner.textContent = onHotspot
+          ? `Joining ${ssid}. This hotspot closes now: put your phone back on ${ssid} and open http://${(wifiStatus.hotspot.ssid || "").replace("BirdBox-", "")}.local:7000. If the box can't join, the hotspot comes back in about a minute with the reason.`
+          : `Joining ${ssid}. If it works, the box's address may change: find it at http://${location.hostname.endsWith(".local") ? location.hostname : "<board name>.local"}:7000.`;
+      }).catch((e) => toast(e.message, true));
+    });
+    $("wifiHotspot").addEventListener("click", () => {
+      const on = !(wifiStatus && wifiStatus.mode === "hotspot");
+      if (on && !confirm("Start the hotspot? This box leaves your Wi-Fi, and this page stops responding until you join the BirdBox hotspot. It goes back to a saved network after 5 minutes unused.")) return;
+      api("/api/wifi/hotspot", { on }).then(() => toast(on ? "Starting the hotspot" : "Stopping the hotspot"))
+        .catch((e) => toast(e.message, true));
+    });
+    refreshWifi().then(() => {
+      if (wifiStatus && wifiStatus.installed && (wifiStatus.mode === "hotspot" || !wifiStatus.connection)) scanWifi();
+      if (location.hash === "#wifi") $("wifi").scrollIntoView();
+    });
+    setInterval(refreshWifi, 5000);
+  }
+
   const hhmm = (iso) => (iso || "").slice(11, 16);
 
   function renderOther(src) {
@@ -540,7 +753,7 @@
       : src.running ? ["following", "ok"] : ["starting", ""];
     $("otherState").textContent = state[0];
     $("otherState").className = "pill " + state[1];
-    $("otherMode").textContent = (src.mode === "both"
+    $("otherMode").textContent = (src.where ? `${src.where}${src.away ? `, ${src.away}` : ""}. ` : "") + (src.mode === "both"
       ? "Its birds are kept apart from this unit's, with their own cards and summary."
       : "This unit plays, prints and logs its birds as its own.")
       + (src.last_error ? ` Error: ${src.last_error}` : "")
@@ -987,6 +1200,7 @@
       b.addEventListener("click", () => api("/api/printer_test", { test: b.dataset.test })
         .then(() => toast(`Sent the ${b.textContent.toLowerCase()}`))
         .catch((err) => toast(err.message, true))));
+    setupWifi();
     document.querySelectorAll("button[data-other-preview]").forEach((b) =>
       b.addEventListener("click", () => preview(b.dataset.otherPreview + "_cloud", true)));
     $("otherPrint").addEventListener("click", () => {

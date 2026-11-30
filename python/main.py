@@ -37,10 +37,12 @@ from birdnet import SAMPLE_RATE, BirdNET, Detection
 
 import birdinfo
 import history
+import places
 import receipts
 import remote
 import setup_wizard
 import songs
+import wifi
 from printer import Printer
 
 logger = Logger("BirdBox")
@@ -98,6 +100,7 @@ def on_remote_bird(detection: Detection) -> None:
     "cloud"), for the cloud cards and summary, and only sing and move the bird when
     cloud_birds_act is on. They aren't counted or published as this unit's birds.
     """
+    _from_box("cloud")                  # starts the place-name lookup, if there is one to do
     if settings["listen_mode"] != "both":
         on_bird(detection)
         return
@@ -111,8 +114,9 @@ def on_remote_bird(detection: Detection) -> None:
         if birdsong_enabled:
             play_song(detection.scientific_name, wait_for_bird=servo_enabled)
     if settings["printer_enabled"] and settings["print_each_detection"]:
-        line = receipts.scroll_line(common=f"{detection.common_name} *", when=detection.timestamp,
-                                    confidence=detection.confidence, size=settings["scroll_size"])
+        line = receipts.scroll_line(common=detection.common_name, when=detection.timestamp,
+                                    confidence=detection.confidence, size=settings["scroll_size"],
+                                    from_box=_from_box("cloud"))
         printer.submit(line, f"scroll line for {detection.common_name} (other BirdBox)", tear=False)
 
 
@@ -150,7 +154,8 @@ def on_bird(detection: Detection) -> None:
                       use_llm=settings["card_description"] and settings["card_llm"])
     if settings["printer_enabled"] and settings["print_each_detection"]:
         line = receipts.scroll_line(common=detection.common_name, when=detection.timestamp,
-                                    confidence=detection.confidence, size=settings["scroll_size"])
+                                    confidence=detection.confidence, size=settings["scroll_size"],
+                                    from_box=_from_box("local"))
         printer.submit(line, f"scroll line for {detection.common_name}", tear=False)
 
 
@@ -716,9 +721,20 @@ TEST_SPECIES = "Erithacus rubecula"
 # --- Receipts ------------------------------------------------------------------
 
 
-def _heard_by(source: str) -> str | None:
-    """Who heard a source's birds, for the receipt: the other BirdBox's Thing name."""
-    return (receiver.thing_name or "another BirdBox") if source == "cloud" else None
+def _from_box(source: str) -> dict | None:
+    """For receipts of another BirdBox's birds: its name, where it is and how far away.
+
+    That's the "cloud" source in Both mode, and every bird in receiver mode (which logs
+    the other unit's birds as its own). None for this box's own birds.
+    """
+    if source != "cloud" and settings["listen_mode"] != "cloud":
+        return None
+    box = {"name": receiver.thing_name or "another BirdBox", "where": None, "away": None}
+    if receiver.location:
+        here = (settings["latitude"], settings["longitude"])
+        box["where"] = places.place_name(*receiver.location) or places.coordinates(*receiver.location)
+        box["away"] = places.distance(here, receiver.location)
+    return box
 
 
 def _last_bird(source: str = "local") -> dict | None:
@@ -751,14 +767,14 @@ def build_card(source: str = "local") -> tuple[object, dict | None]:
                                confidence=bird["confidence"], today=max(today, 1), total=max(total, 1),
                                song=song, picture=picture, description=text and text[0],
                                description_source=text[1] if text else "wikipedia",
-                               credits=settings["card_credits"], heard_by=_heard_by(source))
+                               credits=settings["card_credits"], from_box=_from_box(source))
     return image, bird
 
 
 def build_summary(source: str = "local"):
     return receipts.daily_summary(summary=history.day_summary(source=source),
                                   hourly=history.hourly_last_24h(source=source), when=datetime.now(),
-                                  heard_by=_heard_by(source))
+                                  from_box=_from_box(source))
 
 
 def build_line(source: str = "local"):
@@ -766,7 +782,7 @@ def build_line(source: str = "local"):
     if bird is None:
         return receipts.scroll_line(common="No birds heard yet", when=datetime.now(), confidence=0)
     return receipts.scroll_line(common=bird["common"], when=bird["when"], confidence=bird["confidence"],
-                                size=settings["scroll_size"])
+                                size=settings["scroll_size"], from_box=_from_box(source))
 
 
 # "_cloud" kinds are the other BirdBox's birds, in listen mode "both".
@@ -963,6 +979,8 @@ def _source_status() -> dict:
         source = "cloud" if settings["listen_mode"] == "both" else "local"
         today = history.day_summary(source=source, top=3)
         status["today"] = {"total": today["total"], "species": today["species"], "top": today["top"]}
+        box = _from_box("cloud")
+        status["where"], status["away"] = box["where"], box["away"]
         status["recent"] = [{"when": r["when"].isoformat(timespec="seconds"), "common": r["common"],
                              "confidence": round(r["confidence"], 3)} for r in history.recent(8, source=source)]
     return status
@@ -1379,6 +1397,71 @@ def api_wizard_cloud_apply(body: dict) -> dict:
     return {"ok": True, "steps": steps}
 
 
+# --- Wi-Fi (through the board's Wi-Fi helper, tools/wifi) -------------------------
+
+
+def _wifi_call(fn, *args):
+    try:
+        return fn(*args)
+    except ConnectionError as err:
+        raise HTTPException(status_code=503, detail=str(err))
+    except RuntimeError as err:
+        raise HTTPException(status_code=502, detail=str(err))
+
+
+def api_wifi() -> dict:
+    """Wi-Fi status. Asking counts as using the hotspot, so it stays up while you set up Wi-Fi."""
+    _require_debug()
+    status = wifi.status()
+    if status.get("mode") == "hotspot":
+        wifi.touch()
+    return status
+
+
+def api_wifi_scan() -> dict:
+    _require_debug()
+    return {"networks": _wifi_call(wifi.scan), "saved": _wifi_call(wifi.saved)}
+
+
+def api_wifi_connect(body: dict) -> dict:
+    _require_debug()
+    ssid = str(body.get("ssid", "")).strip()
+    if not ssid:
+        raise HTTPException(status_code=400, detail="Choose a network")
+    _wifi_call(wifi.connect, ssid, str(body.get("password", "")), bool(body.get("hidden")))
+    logger.info(f"Wi-Fi: joining {ssid!r}")
+    return {"ok": True}
+
+
+def api_wifi_save(body: dict) -> dict:
+    """Save a network to join later, without leaving the current one."""
+    _require_debug()
+    ssid = str(body.get("ssid", "")).strip()
+    if not ssid:
+        raise HTTPException(status_code=400, detail="Enter the network's name")
+    _wifi_call(wifi.save, ssid, str(body.get("password", "")), bool(body.get("hidden")))
+    logger.info(f"Wi-Fi: saved {ssid!r} for later")
+    return {"ok": True}
+
+
+def api_wifi_forget(body: dict) -> dict:
+    _require_debug()
+    _wifi_call(wifi.forget, str(body.get("name", "")))
+    return {"ok": True}
+
+
+def api_wifi_hotspot(body: dict) -> dict:
+    _require_debug()
+    _wifi_call(wifi.hotspot, bool(body.get("on")))
+    return {"ok": True}
+
+
+web_ui.expose_api("GET", "/api/wifi", api_wifi)
+web_ui.expose_api("GET", "/api/wifi/scan", api_wifi_scan)
+web_ui.expose_api("POST", "/api/wifi/connect", api_wifi_connect)
+web_ui.expose_api("POST", "/api/wifi/save", api_wifi_save)
+web_ui.expose_api("POST", "/api/wifi/forget", api_wifi_forget)
+web_ui.expose_api("POST", "/api/wifi/hotspot", api_wifi_hotspot)
 web_ui.expose_api("GET", "/api/wizard", api_wizard)
 web_ui.expose_api("GET", "/api/wizard/pins", api_wizard_pins)
 web_ui.expose_api("POST", "/api/wizard/credentials", api_wizard_credentials)
@@ -1420,6 +1503,44 @@ def _check_schedule() -> None:
             print_receipt("summary_cloud")
 
 
+_wifi_mode: str | None = None
+_wifi_checked_at = 0.0
+WIFI_CHECK_S = 20
+
+
+def _hotspot_slip():
+    """A short receipt saying how to reach the box when it's on its own hotspot."""
+    from PIL import Image, ImageDraw
+
+    status = wifi.status()
+    ssid = (status.get("hotspot") or {}).get("ssid", "BirdBox")
+    img = Image.new("1", (receipts.WIDTH, 112), 1)
+    d = ImageDraw.Draw(img)
+    d.text((4, 0), "No Wi-Fi found", font=receipts.font(20, True), fill=0)
+    d.text((4, 28), "Join this Wi-Fi on your phone:", font=receipts.font(15), fill=0)
+    d.text((4, 48), ssid, font=receipts.font(20, True), fill=0)
+    d.text((4, 76), "A sign-in page opens. If not, go to", font=receipts.font(14), fill=0)
+    d.text((4, 94), "http://10.42.0.1:7000", font=receipts.font(14, True), fill=0)
+    return img
+
+
+def _check_wifi() -> None:
+    """Every few seconds: when the board goes onto its hotspot, print how to reach it."""
+    global _wifi_mode, _wifi_checked_at
+    if time.monotonic() - _wifi_checked_at < WIFI_CHECK_S or not wifi.SOCKET.exists():
+        return
+    _wifi_checked_at = time.monotonic()
+    mode = wifi.status().get("mode")
+    if mode == "hotspot" and _wifi_mode not in (None, "hotspot") and settings["printer_enabled"]:
+        try:
+            printer.submit(_hotspot_slip(), "Wi-Fi hotspot slip")
+        except Exception as err:  # noqa: BLE001 - a slip is a nicety
+            logger.warning(f"Could not print the hotspot slip: {err}")
+    if mode != _wifi_mode and mode:
+        logger.info(f"Wi-Fi: {mode}")
+    _wifi_mode = mode
+
+
 def heartbeat() -> None:
     """Keep the Cloud's view of the listener honest."""
     global _last_state, _buzzer_found, _clear_command, _printer_checked_at
@@ -1453,6 +1574,7 @@ def heartbeat() -> None:
             if action != "none":
                 run_command(None, action)
     _check_schedule()
+    _check_wifi()
     if (settings["printer_enabled"] and printer.port == "serial"
             and time.monotonic() - _printer_checked_at > PRINTER_CHECK_S and state == "in"):
         # Only while the bird is in: the status query blocks the sketch for up to 150 ms.

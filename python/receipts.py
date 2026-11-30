@@ -230,11 +230,66 @@ def song_contour(segments: list[tuple[int, int, int]], width: int = WIDTH, heigh
 # --- Receipts ---------------------------------------------------------------
 
 
+# --- Birds from another BirdBox ---------------------------------------------------
+# A receipt for another unit's bird starts with a black "dispatch band": a broadcast
+# icon, FROM <its name>, how far away it is, and where (a place name, or its
+# coordinates). from_box is {"name": ..., "where": ... or None, "away": ... or None}.
+
+
+def broadcast_icon(size: int = 18, ink: int = 0) -> Image.Image:
+    """((•)): a dot with two arcs either side."""
+    img = Image.new("1", (size, size), 1 - ink)
+    d = ImageDraw.Draw(img)
+    c = size // 2
+    d.ellipse((c - 2, c - 2, c + 2, c + 2), fill=ink)
+    for r in (size * 0.30, size * 0.48):
+        box = (c - r, c - r, c + r, c + r)
+        d.arc(box, 135, 225, fill=ink, width=2)
+        d.arc(box, -45, 45, fill=ink, width=2)
+    return img
+
+
+def dispatch_band(from_box: dict) -> Image.Image:
+    """The black strip that says a receipt is another BirdBox's, with a white gap below it."""
+    where = from_box.get("where")
+    height = 48 if where else 32
+    img = Image.new("1", (WIDTH, height + 8), 1)
+    d = ImageDraw.Draw(img)
+    d.rectangle((0, 0, WIDTH - 1, height - 1), fill=0)
+    img.paste(broadcast_icon(22, ink=1), (6, 5))
+    right = from_box.get("away") or ""
+    rf = font(15, True)
+    right_w = int(d.textlength(right, font=rf)) + 8 if right else 0
+    nf = font(19, True)
+    name = f"FROM {from_box['name'].upper()}"
+    while d.textlength(name, font=nf) > WIDTH - 40 - right_w and len(name) > 6:
+        name = name[:-2] + "…"
+    d.text((34, 4), name, font=nf, fill=1)
+    if right:
+        d.text((WIDTH - 6 - d.textlength(right, font=rf), 7), right, font=rf, fill=1)
+    if where:
+        wf = font(14)
+        while d.textlength(where, font=wf) > WIDTH - 40 and len(where) > 6:
+            where = where[:-2] + "…"
+        d.text((34, 27), where, font=wf, fill=1)
+    return img
+
+
+def _with_band(image: Image.Image, from_box: dict | None) -> Image.Image:
+    if not from_box:
+        return image
+    band = dispatch_band(from_box)
+    out = Image.new("1", (WIDTH, band.height + image.height), 1)
+    out.paste(band, (0, 0))
+    out.paste(image, (0, band.height))
+    return out
+
+
 def bird_card(*, common: str, scientific: str, when: datetime, confidence: float,
               today: int, total: int, song: list | None = None,
               picture: tuple[Path, str] | None = None, description: str | None = None,
               description_source: str = "wikipedia", credits: bool = True,
-              heard_by: str | None = None) -> Image.Image:
+              from_box: dict | None = None) -> Image.Image:
     """An encyclopaedia entry for the last bird heard, in as little paper as possible."""
     c = Canvas()
     pic_size = 92
@@ -249,8 +304,6 @@ def bird_card(*, common: str, scientific: str, when: datetime, confidence: float
     c.y += sci_font.getbbox("Ag")[3] + 4
     meta = font(15)
     c.lines([f"Heard {when:%a %d %b %Y}, {when:%H:%M}", f"{round(confidence * 100)}% certain"], meta)
-    if heard_by:
-        c.lines([truncate(c, f"by {heard_by}", meta, text_w - 8)], meta)
     times = "once" if total == 1 else f"{total} times"
     c.lines([f"{today} today; {times} in all"], meta)
     if picture:
@@ -279,13 +332,14 @@ def bird_card(*, common: str, scientific: str, when: datetime, confidence: float
     if notes:
         c.gap(3)
         c.lines(c.wrap(". ".join(notes) + ".", font(10), WIDTH), font(10), spacing=0)
-    return c.done()
+    return _with_band(c.done(), from_box)
 
 
 SCROLL_FONT = 10   # px; 9 is the smallest that still reads, 10 is safer on a thermal head
 
 
-def scroll_line(*, common: str, when: datetime, confidence: float, size: int = SCROLL_FONT) -> Image.Image:
+def scroll_line(*, common: str, when: datetime, confidence: float, size: int = SCROLL_FONT,
+                from_box: dict | None = None) -> Image.Image:
     """One very compact line per detection, with date, time and dot leaders, for a scroll.
 
     All bold: at this size the regular weight's thin strokes don't survive the head.
@@ -303,12 +357,20 @@ def scroll_line(*, common: str, when: datetime, confidence: float, size: int = S
     for dx in range(x + (6 - x % 6), right_x - 4, 6):   # 2x2 leader dots, which print reliably
         c.draw.rectangle((dx, dot_y, dx + 1, dot_y + 1), fill=0)
     c.draw.text((right_x, c.y), right, font=fnt, fill=0)
+    if from_box:
+        # Another BirdBox's bird: its name in a black tag over the leader dots.
+        tag = from_box["name"].upper()[:16]
+        tf = font(max(9, size - 1), True)
+        tw = int(c.text_width(tag, tf)) + 6
+        tag_right = right_x - 6
+        c.draw.rectangle((tag_right - tw, c.y, tag_right, c.y + fnt.getbbox("Ag")[3]), fill=0)
+        c.draw.text((tag_right - tw + 3, c.y), tag, font=tf, fill=1)
     c.y += fnt.getbbox("Ag")[3] + 1
     return c.image.crop((0, 0, WIDTH, c.y))
 
 
 def daily_summary(*, summary: dict, hourly: list[tuple[int, int]], when: datetime,
-                  heard_by: str | None = None) -> Image.Image:
+                  from_box: dict | None = None) -> Image.Image:
     """The day's register: totals, the top species and a 24-hour activity chart."""
     c = Canvas()
     title = "DAILY REGISTER"
@@ -319,10 +381,6 @@ def daily_summary(*, summary: dict, hourly: list[tuple[int, int]], when: datetim
     sf = font(15)
     c.draw.text(((WIDTH - c.text_width(sub, sf)) // 2, c.y), sub, font=sf, fill=0)
     c.y += sf.getbbox("Ag")[3]
-    if heard_by:
-        by = truncate(c, f"Heard by {heard_by}", sf, WIDTH)
-        c.draw.text(((WIDTH - c.text_width(by, sf)) // 2, c.y), by, font=sf, fill=0)
-        c.y += sf.getbbox("Ag")[3]
     c.rule(double=True)
 
     busiest = max(hourly, key=lambda h: h[1]) if hourly and any(n for _, n in hourly) else None
@@ -371,4 +429,4 @@ def daily_summary(*, summary: dict, hourly: list[tuple[int, int]], when: datetim
             if hour % 6 == 0:
                 c.draw.text((k * (bar_w + gap), c.y), f"{hour:02d}", font=font(12), fill=0)
         c.y += 14
-    return c.done()
+    return _with_band(c.done(), from_box)
