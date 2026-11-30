@@ -580,7 +580,7 @@
           h("button", { type: "button", class: "choice" + (free ? " on" : ""), onclick: () => { free = true; store.set("free", true); draw(); } },
             h("b", {}, "Free plan"), h("span", {}, "5 variables: last bird, today's count, two switches and the debug UI")),
           h("button", { type: "button", class: "choice" + (!free ? " on" : ""), onclick: () => { free = false; store.set("free", false); draw(); } },
-            h("b", {}, "Maker plan or above"), h("span", {}, "All 33 variables and the Pro dashboard. Needed to receive another BirdBox's birds.")));
+            h("b", {}, "Maker plan or above"), h("span", {}, "All 32 variables and the Pro dashboard. Needed to receive another BirdBox's birds.")));
         const dash = h("input", { type: "checkbox", id: "dash", checked: true });
         s3.append(freeBox, plan,
           h("div", { class: "row" }, dash, h("label", { for: "dash" }, `Also create this Thing's ${free ? "BirdBox Free dashboard" : "BirdBox Free and Pro dashboards"}, named after it`)),
@@ -662,7 +662,7 @@
       }
       const pick = h("div", {});
       sec.append(pick, control("source_thing_id", { label: "Or paste its Thing ID" }),
-        mode === "both" ? control("cloud_birds_act") : null,
+        ...(mode === "both" ? [control("cloud_birds_act")] : []),
         tip(mode === "both"
           ? "The other unit's birds are logged apart from this unit's. Set buttons 3 and 4 to print its card and summary in the Buttons step. They arrive within about 5 seconds."
           : "The other unit has to publish its last bird to its Thing (the full variable set, Maker plan). Birds arrive here within about 5 seconds."));
