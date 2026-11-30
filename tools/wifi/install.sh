@@ -67,7 +67,7 @@ sleep 2
 if systemctl is-active --quiet birdbox-wifi.service; then
     echo "BirdBox Wi-Fi helper is running."
     echo "If this board can't find a known Wi-Fi network for a couple of minutes, it starts"
-    echo "the open hotspot \"BirdBox-$(hostname -s)\". Join it from a phone to set up Wi-Fi."
+    echo "the open hotspot \"BirdBox-Setup\" (the same on every box). Join it from a phone to set up Wi-Fi."
     echo "Logs: journalctl -u birdbox-wifi -f"
 else
     echo "The service didn't start. Logs: journalctl -u birdbox-wifi -e" >&2

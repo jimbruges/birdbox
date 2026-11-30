@@ -501,7 +501,8 @@ cd ~/ArduinoApps/birdbox && sudo sh tools/wifi/install.sh
 
 Then, whenever the box can't find a saved Wi-Fi network for a couple of minutes (a
 new house, a changed password), it starts an open hotspot called
-**BirdBox-<board name>**. Join it from a phone: a sign-in page opens on the BirdBox
+**BirdBox-Setup**, the same name on every box, so one "join Wi-Fi" QR code
+(`WIFI:T:nopass;S:BirdBox-Setup;;`) works for all of them. Join it from a phone: a sign-in page opens on the BirdBox
 debug page, where the **Wi-Fi** card lists the networks around and joins one with
 its password. With a printer, the box also prints a slip saying what to join. When
 the hotspot isn't used for 5 minutes, the box tries its saved networks again, so a

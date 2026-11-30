@@ -7,7 +7,8 @@ tools/wifi/install.sh sets up. It uses NetworkManager (nmcli), which the arduino
 user may control.
 
 - When the board has had no network (Wi-Fi or Ethernet) for a while, it starts an
-  open hotspot called "BirdBox-<board name>". Phones that join it get a "sign in to
+  open hotspot called "BirdBox-Setup" (the same on every box, so one printed QR code
+  works for all of them). Phones that join it get a "sign in to
   network" page: every DNS name points at the board, and port 80 redirects to the
   BirdBox debug page, whose Wi-Fi card lists networks to join. If the app isn't
   running, port 80 shows a small Wi-Fi page of its own instead.
@@ -73,8 +74,14 @@ def board_name() -> str:
     return socket.gethostname().split(".")[0] or "birdbox"
 
 
+# The same on every BirdBox, so one "join Wi-Fi" QR code works for any of them:
+#   WIFI:T:nopass;S:BirdBox-Setup;;
+# The portal page and debug page say which box you've reached.
+HOTSPOT_SSID = "BirdBox-Setup"
+
+
 def hotspot_ssid() -> str:
-    return f"BirdBox-{board_name()}"[:32]
+    return HOTSPOT_SSID
 
 
 def online_device() -> tuple[str, str] | None:
@@ -310,6 +317,7 @@ class Helper:
             signal = None
         return {
             "installed": True,
+            "board": board_name(),                  # find it at <board>.local once it's on Wi-Fi
             "dry_run": self.dry_run,
             "mode": self.mode,
             "connection": up[1] if up else None,

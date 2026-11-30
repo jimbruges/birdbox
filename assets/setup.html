@@ -489,7 +489,7 @@
           if (!name.value.trim()) return;
           try {
             await api("/api/wifi/connect", { ssid: name.value.trim(), password: pass.value, hidden: hidden.checked });
-            const host = `${(w.hotspot.ssid || "").replace("BirdBox-", "")}.local`;
+            const host = `${w.board || "birdbox"}.local`;
             form.replaceChildren(tip(w.mode === "hotspot"
               ? `Joining ${name.value.trim()}. The hotspot closes now: put your phone back on ${name.value.trim()} and open http://${host}:7000/setup.html to carry on. If the box can't join, the hotspot comes back in about a minute.`
               : `Joining ${name.value.trim()}. If the box's address changes, find it at http://${host}:7000.`));

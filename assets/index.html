@@ -600,7 +600,7 @@
       banner.hidden = false;
       banner.textContent = "This box has no Wi-Fi yet. Choose your network below and enter its password." +
         " You'll be disconnected from the hotspot while it joins; then put your phone back on that network and open " +
-        `http://${(w.hotspot.ssid || "BirdBox-birdbox").replace("BirdBox-", "")}.local:7000`;
+        `http://${w.board || "birdbox"}.local:7000`;
       $("wifiHotspot").textContent = "Stop the hotspot";
     } else {
       $("wifiHotspot").textContent = "Start the hotspot now";
@@ -723,7 +723,7 @@
         banner.hidden = false;
         banner.className = "wifi-banner";
         banner.textContent = onHotspot
-          ? `Joining ${ssid}. This hotspot closes now: put your phone back on ${ssid} and open http://${(wifiStatus.hotspot.ssid || "").replace("BirdBox-", "")}.local:7000. If the box can't join, the hotspot comes back in about a minute with the reason.`
+          ? `Joining ${ssid}. This hotspot closes now: put your phone back on ${ssid} and open http://${wifiStatus.board || "birdbox"}.local:7000. If the box can't join, the hotspot comes back in about a minute with the reason.`
           : `Joining ${ssid}. If it works, the box's address may change: find it at http://${location.hostname.endsWith(".local") ? location.hostname : "<board name>.local"}:7000.`;
       }).catch((e) => toast(e.message, true));
     });

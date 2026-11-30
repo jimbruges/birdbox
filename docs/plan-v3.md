@@ -185,7 +185,11 @@ NetworkManager lets scan, connect and share Wi-Fi; root is only needed to instal
 
 - **When:** no Wi-Fi or Ethernet connection for 90 s after start-up, or for 3 min
   after losing one (a router restarting), and the board starts an open hotspot,
-  `BirdBox-<hostname>`, on 10.42.0.1.
+  `BirdBox-Setup`, on 10.42.0.1. The name is the same on every box, so one printed
+  "join Wi-Fi" QR code works for all of them: `WIFI:T:nopass;S:BirdBox-Setup;;`. The
+  portal and debug page say which box you've reached (its hostname), and where to
+  find it afterwards (`<hostname>.local:7000`). If two boxes are on their hotspots
+  at once, a phone joins whichever it sees first.
 - **Captive portal:** the installer adds `address=/#/10.42.0.1` to NetworkManager's
   hotspot DNS (`/etc/NetworkManager/dnsmasq-shared.d/birdbox-portal.conf`), so every
   name a phone looks up points at the board, and the helper answers on port 80 with a
