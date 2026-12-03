@@ -68,8 +68,10 @@ COVER_SLOT_DY = 5.0
 # Parts finished by hand in SolidCraft, which the build leaves alone. The back
 # plate's Wi-Fi QR code and BIRDBOX label were added there, on top of what
 # make_back() makes: edit birdbox-enclosure-back.sc to change them. Remove
-# "back" here to rebuild a plain back plate from this script.
-FINISHED_IN_SOLIDCRAFT = {"back"}
+# "back" here to rebuild a plain back plate from this script. The roof's six
+# small cable-tie lugs (three ways to hang the hub) were also made there, in
+# place of make_roof()'s two stubs: see birdbox-enclosure-roof.sc.
+FINISHED_IN_SOLIDCRAFT = {"back", "roof"}
 # What holds the back of the cover up: "snap" (printed spring fingers that
 # click into grooves in the hatch sides) or "magnet" (6 x 2 mm disc magnets).
 COVER_CATCH = "snap"
