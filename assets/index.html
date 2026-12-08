@@ -185,7 +185,14 @@
   .cand.hit .bar span { background: var(--bar-hit); }
   .cand .bar i { position: absolute; top: -2px; bottom: -2px; width: 2px; background: var(--threshold); }
   .cand .score { text-align: right; font-variant-numeric: tabular-nums; }
+  .sums { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+  .sums h3 { font-size: 13px; font-weight: 600; color: var(--muted); margin: 6px 0; }
+  .sums > div { min-width: 0; }
+  .sums table { table-layout: auto; }
+  .sums td.k { width: 1%; white-space: nowrap; }
+  td.n { text-align: right; width: 1%; white-space: nowrap; }
   .big { font-size: 28px; font-variant-numeric: tabular-nums; font-weight: 600; }
+  .last-name { font-size: 20px; font-weight: 600; }
   .track {
     position: relative;
     height: 26px;
@@ -381,6 +388,22 @@
     <div class="muted">Best candidates in the last 3 s window, whether or not they cleared the threshold.</div>
     <div class="cands" id="cands"></div>
     <div class="muted" id="candAge">-</div>
+  </section>
+
+  <section class="card wide">
+    <h2>Summary</h2>
+    <div class="row" id="sumLast"><span class="muted">No detections yet.</span></div>
+    <div class="row">
+      <span>Today <strong id="sumToday">-</strong></span>
+      <span>Last 24 h <strong id="sumDay">-</strong></span>
+      <span>All time <strong id="sumAll">-</strong></span>
+    </div>
+    <div class="sums">
+      <div><h3>Top 5, last 24 hours</h3><table><tbody id="sumTopDay"></tbody></table></div>
+      <div><h3>Top 5, all time</h3><table><tbody id="sumTopAll"></tbody></table></div>
+      <div><h3>Recent detections</h3><table><tbody id="sumRecent"></tbody></table></div>
+    </div>
+    <div class="muted" id="sumSince">-</div>
   </section>
 
   <section class="card wide">
@@ -1152,6 +1175,102 @@
       setTimeout(poll, POLL_MS);
     }
   }
+
+  const SUMMARY_MS = 10000;
+  const TIME = { hour: "2-digit", minute: "2-digit" };
+  const DATE_TIME = { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" };
+
+  function ago(iso, nowIso) {
+    const s = (new Date(nowIso) - new Date(iso)) / 1000;
+    if (s < 60) return "just now";
+    if (s < 3600) return `${Math.round(s / 60)} min ago`;
+    if (s < 86400) return `${Math.round(s / 3600)} h ago`;
+    return `${Math.round(s / 86400)} days ago`;
+  }
+
+  function stamp(iso, nowIso) {
+    const d = new Date(iso);
+    const sameDay = d.toDateString() === new Date(nowIso).toDateString();
+    return d.toLocaleString([], sameDay ? TIME : DATE_TIME);
+  }
+
+  function fillRows(id, rows, empty) {
+    const body = $(id);
+    body.replaceChildren();
+    if (!rows.length) {
+      const tr = document.createElement("tr");
+      const td = document.createElement("td");
+      td.className = "muted";
+      td.textContent = empty;
+      tr.appendChild(td);
+      body.appendChild(tr);
+      return;
+    }
+    rows.forEach((cells) => {
+      const tr = document.createElement("tr");
+      cells.forEach(([text, cls, title]) => {
+        const td = document.createElement("td");
+        if (cls) td.className = cls;
+        if (title) td.title = title;
+        td.textContent = text;
+        tr.appendChild(td);
+      });
+      body.appendChild(tr);
+    });
+  }
+
+  const species = (block) => `${block.total} detections · ${block.species} species`;
+  const topRows = (top, now) => top.map((t) => [
+    [t.common, "", `${t.scientific}, last heard ${stamp(t.last, now)}`],
+    [String(t.count), "n"],
+  ]);
+
+  function renderSummary(sum) {
+    const now = sum.now;
+    const last = $("sumLast");
+    last.replaceChildren();
+    if (sum.last) {
+      const label = document.createElement("span");
+      label.textContent = "Last detected";
+      const name = document.createElement("span");
+      name.className = "last-name";
+      name.textContent = sum.last.common;
+      const info = document.createElement("span");
+      info.className = "muted";
+      info.textContent = `${sum.last.scientific} · ${Math.round(sum.last.confidence * 100)}% · `
+        + `${stamp(sum.last.when, now)} (${ago(sum.last.when, now)})`;
+      last.append(label, name, info);
+    } else {
+      const none = document.createElement("span");
+      none.className = "muted";
+      none.textContent = "No detections yet.";
+      last.appendChild(none);
+    }
+    $("sumToday").textContent = species(sum.today);
+    $("sumDay").textContent = species(sum.day);
+    $("sumAll").textContent = species(sum.all);
+    fillRows("sumTopDay", topRows(sum.day.top, now), "Nothing in the last 24 hours.");
+    fillRows("sumTopAll", topRows(sum.all.top, now), "Nothing logged yet.");
+    fillRows("sumRecent", sum.recent.map((r) => [
+      [stamp(r.when, now), "k"],
+      [r.common],
+      [`${Math.round(r.confidence * 100)}%`, "n"],
+    ]), "Nothing logged yet.");
+    $("sumSince").textContent = sum.all.first
+      ? `Logged on the board since ${new Date(sum.all.first).toLocaleDateString([], { day: "numeric", month: "long", year: "numeric" })}. Demo birds aren't counted.`
+      : "Detections are logged on the board as they happen.";
+  }
+
+  async function pollSummary() {
+    try {
+      if (debugOn) renderSummary(await api("/api/summary"));
+    } catch (err) {
+      // The status poll already reports a lost connection.
+    } finally {
+      setTimeout(pollSummary, debugOn ? SUMMARY_MS : 1000);
+    }
+  }
+  pollSummary();
 
   let songsLoaded = false;
 

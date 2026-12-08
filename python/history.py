@@ -118,3 +118,21 @@ def recent(limit: int = 20, source: str = "local") -> list[dict]:
         ).fetchall()
     return [{"when": datetime.fromtimestamp(t), "common": c, "confidence": conf} for t, c, conf in rows]
 
+
+def overview(since: datetime | None = None, top: int = 5, source: str = "local") -> dict:
+    """Totals and top species since `since`, or over the whole log."""
+    where, args = ("WHERE ts >= ? AND source = ?", (since.timestamp(), source)) if since else ("WHERE source = ?", (source,))
+    with _lock:
+        db = _conn()
+        total, species, first = db.execute(
+            f"SELECT COUNT(*), COUNT(DISTINCT scientific), MIN(ts) FROM detections {where}", args
+        ).fetchone()
+        leaders = db.execute(
+            f"SELECT common, scientific, COUNT(*) AS n, MAX(ts) FROM detections {where}"
+            " GROUP BY scientific ORDER BY n DESC, MAX(ts) DESC LIMIT ?",
+            (*args, top),
+        ).fetchall()
+    return {"total": total, "species": species,
+            "first": datetime.fromtimestamp(first) if first else None,
+            "top": [{"common": c, "scientific": s, "count": n, "last": datetime.fromtimestamp(t)}
+                    for c, s, n, t in leaders]}
