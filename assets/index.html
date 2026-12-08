@@ -192,6 +192,7 @@
   .sums td.k { width: 1%; white-space: nowrap; }
   td.n { text-align: right; width: 1%; white-space: nowrap; }
   .big { font-size: 28px; font-variant-numeric: tabular-nums; font-weight: 600; }
+  .last-name { font-size: 20px; font-weight: 600; }
   .track {
     position: relative;
     height: 26px;
@@ -1232,7 +1233,7 @@
       const label = document.createElement("span");
       label.textContent = "Last detected";
       const name = document.createElement("span");
-      name.className = "big";
+      name.className = "last-name";
       name.textContent = sum.last.common;
       const info = document.createElement("span");
       info.className = "muted";
