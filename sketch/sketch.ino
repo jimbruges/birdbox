@@ -37,6 +37,10 @@ int outSign = -1;
 const int BUTTON_COUNT = 4;
 int buttonPins[BUTTON_COUNT] = {2, 3, -1, -1};  // -1 = not used
 const unsigned long DEBOUNCE_MS = 30;
+// A press counts when the button is let go, and only if it was held for less than
+// this: a long hold (or a button stuck down) never prints. The app sets it from
+// button_long_press_s with button_set_long_press().
+unsigned long longPressMs = 2000;
 
 // Optional thermal printer on a hardware UART (3.3 V logic: an RS-232 printer
 // needs a MAX3232-style level shifter in between):
@@ -312,10 +316,12 @@ int buzzer_present() { return buzzerFound ? 1 : 0; }
 
 // --- Buttons ---------------------------------------------------------------
 // Presses are latched here and collected by the Python app's 0.5 s poll, so a
-// quick press is never missed.
+// quick press is never missed. A press is latched on release, and only if the
+// button went down less than longPressMs before.
 
 bool buttonDown[BUTTON_COUNT];
 unsigned long buttonChangedAt[BUTTON_COUNT];
+unsigned long buttonPressedAt[BUTTON_COUNT];
 int buttonPresses = 0;  // bit n set: button n+1 pressed since the last poll
 
 void button_set_pin(int index, int pin) {
@@ -343,10 +349,16 @@ void updateButtons(unsigned long now) {
             buttonDown[i] = down;
             buttonChangedAt[i] = now;
             if (down) {
+                buttonPressedAt[i] = now;
+            } else if (now - buttonPressedAt[i] < longPressMs) {
                 buttonPresses |= 1 << i;
             }
         }
     }
+}
+
+void button_set_long_press(int ms) {
+    longPressMs = ms > 0 ? ms : 2000;
 }
 
 int button_presses() {
@@ -555,6 +567,7 @@ void setup() {
     Bridge.provide_safe("buzzer_present", buzzer_present);
     Bridge.provide_safe("button_presses", button_presses);
     Bridge.provide_safe("button_set_pin", button_set_pin);
+    Bridge.provide_safe("button_set_long_press", button_set_long_press);
     Bridge.provide_safe("printer_begin", printer_begin);
     Bridge.provide_safe("printer_write", printer_write);
     Bridge.provide_safe("printer_free", printer_free);

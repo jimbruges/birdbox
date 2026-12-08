@@ -476,6 +476,11 @@ def apply_button_pin(index: int):
     return apply
 
 
+def apply_button_long_press(value: float) -> None:
+    Bridge.call("button_set_long_press", int(value * 1000))
+    logger.info(f"Button presses held {value:g} s or more are ignored")
+
+
 def apply_logged(name: str):
     def apply(value: object) -> None:
         logger.info(f"{name} set to {value}")
@@ -535,11 +540,13 @@ SETTINGS = {
     "button3_action": (str, "card_cloud", None, None, None, apply_logged("Button 3 action"), "Buttons", "Button 3 does", "", False),
     "button4_pin": (int, -1, -1, 21, None, apply_button_pin(4), "Buttons", "Button 4 pin", "", False),
     "button4_action": (str, "summary_cloud", None, None, None, apply_logged("Button 4 action"), "Buttons", "Button 4 does", "", False),
+    "button_cooldown_s": (int, 15, 15, 300, 1, apply_logged("Button rest after a press"), "Buttons", "Buttons rest after a press", "s", False),
+    "button_long_press_s": (float, 2.0, 0.5, 10.0, 0.5, apply_button_long_press, "Buttons", "Ignore a press held this long or longer", "s", False),
     "debug_ui": (bool, True, None, None, None, apply_debug_ui, "Debug", "Debug UI", "", True),
 }
 SKETCH_SETTINGS = ("servo_pin", "servo_reverse", "servo_speed", "travel_ms", "home_overrun", "hold_ms", "hold_for_song",
                    "button1_pin", "button2_pin", "button3_pin", "button4_pin", "printer_uart", "printer_baud", "printer_busy_pin",
-                   "printer_speed")
+                   "printer_speed", "button_long_press_s")
 
 BUTTON_ACTIONS = ("card", "summary", "line", "card_cloud", "summary_cloud", "line_cloud", "test", "song", "none")
 # Settings shown as a drop-down: the allowed values, with labels for the debug page.
@@ -1488,6 +1495,11 @@ _summary_printed_on: date | None = None
 
 _printer_checked_at = 0.0
 PRINTER_CHECK_S = 30
+# After a button press is acted on, every button is ignored for button_cooldown_s,
+# and also while a receipt is still going to the printer: pressing again and again
+# stacks up receipts back to back. (The sketch ignores a press held for
+# button_long_press_s or longer.)
+_buttons_ready_at = 0.0
 
 
 def _check_schedule() -> None:
@@ -1543,7 +1555,7 @@ def _check_wifi() -> None:
 
 def heartbeat() -> None:
     """Keep the Cloud's view of the listener honest."""
-    global _last_state, _buzzer_found, _clear_command, _printer_checked_at
+    global _last_state, _buzzer_found, _clear_command, _printer_checked_at, _buttons_ready_at
 
     # Fast enough to see the rail state change while testing from the dashboard.
     time.sleep(0.5)
@@ -1570,8 +1582,17 @@ def heartbeat() -> None:
     for n in (1, 2, 3, 4):
         if presses & (1 << (n - 1)):
             action = settings[f"button{n}_action"]
-            logger.info(f"Button {n} pressed: {action}")
-            if action != "none":
+            if action == "none":
+                logger.info(f"Button {n} pressed: {action}")
+                continue
+            wait = _buttons_ready_at - time.monotonic()
+            if wait > 0:
+                logger.info(f"Button {n} pressed: {action}, ignored (buttons rest for another {wait:.0f} s)")
+            elif printer.busy:
+                logger.info(f"Button {n} pressed: {action}, ignored (still printing)")
+            else:
+                logger.info(f"Button {n} pressed: {action}")
+                _buttons_ready_at = time.monotonic() + settings["button_cooldown_s"]
                 run_command(None, action)
     _check_schedule()
     _check_wifi()

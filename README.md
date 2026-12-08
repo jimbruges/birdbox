@@ -616,6 +616,14 @@ Any free digital pin (D2–D13) or analog pin (A0–A5) works. D9 belongs to the
 is refused with the name of what has it. Set a button's pin to *Not used* to turn it
 off.
 
+A press counts when the button is let go, and only if it was held for less than
+`button_long_press_s` (2 s by default), so a long hold or a stuck button never prints.
+After a press is acted on, all the buttons rest for `button_cooldown_s` (15 s by
+default, and never less), and they're also ignored while a receipt is still going to
+the printer: pressing again and again would stack receipts up back to back, which can
+garble a print. Both are in the wizard's Buttons step and the debug page's Buttons
+group. Ignored presses are logged with the reason.
+
 ## Debug web UI
 
 <img src="docs/images/v3/debug-top.png" alt="The top of the BirdBox debug page: the setup card, the Wi-Fi card, and a card for the BirdBox being followed with its recent birds" width="560">

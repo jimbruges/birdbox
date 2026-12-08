@@ -210,6 +210,7 @@ class Printer:
         self.printed = 0
         self._bridge_call = bridge_call
         self._jobs: queue.Queue = queue.Queue(maxsize=50)
+        self._sending = False           # a job is being streamed out right now
         threading.Thread(target=self._worker, name="printer", daemon=True).start()
 
     @property
@@ -229,7 +230,10 @@ class Printer:
 
     @property
     def busy(self) -> bool:
-        return not self._jobs.empty()
+        """A job is waiting or still being sent. While busy, nothing else may go to the
+        printer: a status query landing in the middle of a picture's bytes shifts the
+        rest of the picture, and the printer prints it as text."""
+        return self._sending or not self._jobs.empty()
 
     def begin(self) -> None:
         """(Re)start the MCU's UART at the configured baud rate."""
@@ -284,25 +288,32 @@ class Printer:
     def _worker(self) -> None:
         while True:
             content, label, tear, mode = self._jobs.get()
-            if self.stretch != 100 and not isinstance(content, bytes):
-                # Repeat (or drop) whole dot rows, so 1-bit images stay crisp.
-                height = max(1, round(content.height * self.stretch / 100))
-                content = content.convert("1").resize((content.width, height), Image.NEAREST)
-            if self.flip and not isinstance(content, bytes):
-                content = content.rotate(180)
-            body = content if isinstance(content, bytes) else raster(content, mode or self.raster_mode,
-                                                                     self.line_spacing, self.reverse)
-            darkness = heat(self.heat_time) if self.heat_time else b""
-            payload = ESC_INIT + darkness + body + (feed(self.feed_mm * 8) if tear else b"")
+            self._sending = True
             try:
-                self._write(payload)
-                self.printed += 1
-                self.last_error = None
-                size = f"{content.height / 8:.0f} mm" if not isinstance(content, bytes) else f"{len(content)} bytes"
-                logger.info(f"Printed {label} ({size}, {len(payload)} bytes sent)")
-            except OSError as err:
-                self.last_error = str(err)
-                logger.warning(f"Could not print {label}: {err}")
+                self._print_job(content, label, tear, mode)
+            finally:
+                self._sending = False
+
+    def _print_job(self, content, label: str, tear: bool, mode: str | None) -> None:
+        if self.stretch != 100 and not isinstance(content, bytes):
+            # Repeat (or drop) whole dot rows, so 1-bit images stay crisp.
+            height = max(1, round(content.height * self.stretch / 100))
+            content = content.convert("1").resize((content.width, height), Image.NEAREST)
+        if self.flip and not isinstance(content, bytes):
+            content = content.rotate(180)
+        body = content if isinstance(content, bytes) else raster(content, mode or self.raster_mode,
+                                                                 self.line_spacing, self.reverse)
+        darkness = heat(self.heat_time) if self.heat_time else b""
+        payload = ESC_INIT + darkness + body + (feed(self.feed_mm * 8) if tear else b"")
+        try:
+            self._write(payload)
+            self.printed += 1
+            self.last_error = None
+            size = f"{content.height / 8:.0f} mm" if not isinstance(content, bytes) else f"{len(content)} bytes"
+            logger.info(f"Printed {label} ({size}, {len(payload)} bytes sent)")
+        except OSError as err:
+            self.last_error = str(err)
+            logger.warning(f"Could not print {label}: {err}")
 
     def _write(self, payload: bytes) -> None:
         if self.port == "serial":

@@ -806,6 +806,9 @@
       })), found, control(`button${n}_action`), control(`button${n}_pin`, { label: "Or choose the pin" }));
       main.append(sub);
     }
+    main.append(h("div", { class: "substep" }, h("h3", {}, "Pressing again, and long presses"),
+      h("p", { class: "lead" }, "A press counts when the button is let go. After one, every button rests for a while, and they're also ignored while a receipt is still going to the printer, so pressing again and again doesn't stack receipts up back to back (that can garble a print). A press held too long is ignored, so a stuck button never prints."),
+      control("button_cooldown_s"), control("button_long_press_s")));
     if (!val("printer_enabled")) {
       main.append(tip("Printing is off, so the print actions do nothing. Choose “Test the bird” or “Play the last bird's song” instead, or set up a printer.", true));
     }
@@ -995,7 +998,8 @@
         h("tr", {}, h("td", {}, "Buzzer"), h("td", {}, wizard.buzzer_found ? "Found" : "Not found")),
         h("tr", {}, h("td", {}, "Servo"), h("td", {}, `${pinName(val("servo_pin"))}, ${val("travel_ms")} ms travel at ${val("servo_speed")}%${val("servo_reverse") ? ", reversed" : ""}`)),
         h("tr", {}, h("td", {}, "Buttons"), h("td", {}, [1, 2, 3, 4].map((n) => val(`button${n}_pin`) >= 0
-          ? `${n}: ${pinName(val(`button${n}_pin`))} → ${fmtValue(`button${n}_action`, val(`button${n}_action`))}` : `${n}: not used`).join("; "))),
+          ? `${n}: ${pinName(val(`button${n}_pin`))} → ${fmtValue(`button${n}_action`, val(`button${n}_action`))}` : `${n}: not used`).join("; ")
+          + `. Rest ${val("button_cooldown_s")} s after a press; presses held ${val("button_long_press_s")} s or more are ignored`)),
         h("tr", {}, h("td", {}, "Printer"), h("td", {}, !p ? "None" : [fmtValue("printer_port", val("printer_port")),
           fmtValue("printer_raster", val("printer_raster")), `${val("printer_baud")} baud`,
           val("printer_heat") ? `darkness ${val("printer_heat")}` : "printer's own darkness", `${val("printer_feed_mm")} mm feed`].join(", "))),
