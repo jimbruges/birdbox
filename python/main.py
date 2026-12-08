@@ -23,7 +23,7 @@ import math
 import threading
 import time
 import wave
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import numpy as np
@@ -1041,6 +1041,30 @@ def api_status() -> dict:
     }
 
 
+def api_summary() -> dict:
+    """Detection totals for the debug page: last bird, top species over 24 h and all time."""
+    _require_debug()
+    now = datetime.now()
+
+    def when(d: datetime | None) -> str | None:
+        return d.isoformat(timespec="seconds") if d else None
+
+    def block(o: dict) -> dict:
+        return {"total": o["total"], "species": o["species"], "first": when(o["first"]),
+                "top": [{**t, "last": when(t["last"])} for t in o["top"]]}
+
+    last = history.last()
+    today = history.day_summary()
+    return {
+        "now": when(now),
+        "last": {**last, "when": when(last["when"])} if last else None,
+        "today": {"total": today["total"], "species": today["species"]},
+        "day": block(history.overview(now - timedelta(hours=24))),
+        "all": block(history.overview()),
+        "recent": [{**r, "when": when(r["when"])} for r in history.recent(8)],
+    }
+
+
 def api_servo(body: dict) -> dict:
     _require_debug()
     command = str(body.get("command", "")).strip().lower()
@@ -1482,6 +1506,7 @@ web_ui.expose_api("POST", "/api/print", api_print)
 web_ui.expose_api("GET", "/api/sample", api_sample)
 web_ui.expose_api("GET", "/api/status", api_status)
 web_ui.expose_api("POST", "/api/servo", api_servo)
+web_ui.expose_api("GET", "/api/summary", api_summary)
 web_ui.expose_api("POST", "/api/setting", api_setting)
 web_ui.expose_api("POST", "/api/mic", api_mic)
 web_ui.expose_api("GET", "/api/songs", api_songs)
