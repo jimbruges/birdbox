@@ -1,160 +1,165 @@
 # 🐦 BirdBox
 
-<img src="docs/images/stills/10_final_front_robin.jpg" alt="The yellow BirdBox with a felt robin in the entrance hole and the small mic house beside it" width="420">
+<img src="docs/images/v3/v3-box-robin-out.jpg" alt="The printed BirdBox with its felt robin out of the hole" width="420">
 
-A smart bird box for the **Arduino UNO Q**. It listens through a microphone,
-identifies bird species on-device with **BirdNET GLOBAL 6K V2.4** (6522 classes),
-and publishes every detection to **Arduino Cloud**. When it hears a bird, a felt
-bird slides out of the box hole on an **FS90R servo** rail while a **Modulino
-Buzzer** plays an approximation of that species' song.
+A 3D-printed bird box for the **Arduino UNO Q** that names every bird it hears. It
+listens through a microphone, identifies the species on-device with **BirdNET GLOBAL
+6K V2.4** (6522 classes), and publishes every detection to **Arduino Cloud**. When it
+hears a bird, a felt robin slides out of the hole on an **FS90R servo** rail, a
+**Modulino Buzzer** plays an approximation of that species' song, and a **CSN-A2
+thermal printer** in the base prints an encyclopaedia-style card for the bird.
 
-No audio leaves the board. Inference runs locally on the UNO Q's Linux side in
-about 225 ms per 3-second window, roughly 13× faster than real time.
+No audio leaves the board. Inference runs on the UNO Q's Linux side in about 225 ms
+per 3-second window, roughly 13× faster than real time.
 
-The project has two stages, and the second is optional:
+**Build one:** the step-by-step guide, with photos of every step, is
+[docs/project-hub.md](docs/project-hub.md) (also on Arduino Project Hub). This README
+is the reference for the app: wiring, settings and how each part works.
 
-- **Stage 1, the listening bird box** ([v1.0](https://github.com/jimbruges/birdbox/releases/tag/v1.0)):
-  BirdNET on the board, Arduino Cloud dashboards, the servo bird and the buzzer
-  songs.
-- **Stage 2, printed field notes:** a thermal panel printer and two buttons in the
-  base of the box. They print an encyclopaedia-style card for the last bird heard,
-  a running scroll of every detection, and a daily register. The card's
-  description is condensed from Wikipedia by a local LLM. Without the printer and
-  buttons, stage 2 changes nothing.
+## What's new in v3
+
+- **A printed box made of flat panels** (base, front, two sides, back plate, roof,
+  printer plate and cover) that screw together with M3 screws, in place of a wooden
+  bird box. Everything is fitted and wired with the panels flat on the bench.
+  See [`hardware/`](hardware/README.md).
+- **The CSN-A2 thermal printer**, cheap and easy to buy, powered from the board.
+- **A setup wizard** in the browser that tests every part as you go: it finds your
+  buttons' pins, flips the servo if the bird goes the wrong way, finds your printer's
+  image command, and tunes its feed, proportions and darkness.
+- **Hear another garden.** A BirdBox can play, print and log the birds another
+  BirdBox hears, through Arduino Cloud, with no microphone of its own. Or both: its
+  own birds and another box's, kept apart, on four buttons.
+- **A Wi-Fi hotspot** for setting up Wi-Fi from a phone when the box can't find a saved
+  network, with a QR code on the back plate that joins it.
+
+<img src="docs/images/v3/two-boxes-window.jpg" alt="Two bird boxes on a window ledge: the wooden one listens to the garden; the printed one has no microphone and plays its birds through Arduino Cloud" width="360">
 
 ```
-mic ──► bricks/birdnet ──► Detection ──┬──► Arduino Cloud (results + settings)
+mic ──► bricks/birdnet ──► Detection ──┬──► Arduino Cloud (results + settings) ──► another BirdBox (python/remote.py)
      48 kHz mono        BirdNET V2.4   ├──► SQLite log ──► receipts (card, scroll, register)
      3 s windows        on LiteRT      │                     │ + PhyloPic, Wikipedia, local LLM
                                        └──► Router Bridge ──► sketch ──┬──► FS90R servo on D9
                                                                        ├──► Modulino Buzzer (Qwiic)
                                                                        ├──► thermal printer (SCL/SDA UART)
-                                                                       └──◄ buttons (D2, D3)
+                                                                       └──◄ buttons (D2, D3, + 2 optional)
 ```
 
 | Piece | What it does |
 |---|---|
 | [`bricks/birdnet/`](bricks/birdnet/) | Custom Brick: microphone capture, 3 s windowing, BirdNET inference, range filter, mute during birdsong |
-| [`python/main.py`](python/main.py) | Wires the Brick to Arduino Cloud, the servo, the buzzer and the debug web UI |
+| [`python/main.py`](python/main.py) | Wires the Brick to Arduino Cloud, the servo, the buzzer, the printer, the buttons and the web pages |
 | [`python/songs.py`](python/songs.py) | A simulated song for every species, as pitch sweeps the buzzer can play |
-| [`sketch/sketch.ino`](sketch/sketch.ino) | MCU side: non-blocking stop-to-stop servo moves and song playback, driven over the Router Bridge |
-| [`assets/index.html`](assets/index.html) | Debug web UI on port 7000 (mic meter, model candidates, servo calibration, song tester) |
-| [`docs/arduino-cloud.md`](docs/arduino-cloud.md) | Step-by-step Arduino Cloud Thing and dashboard setup |
-| [`docs/project-hub.md`](docs/project-hub.md) | Arduino Project Hub write-up |
-| [`hardware/`](hardware/) | 3D-printable outdoor mic holder, linear servo assembly, servo gear and a printed enclosure (STL + STEP) |
-| [`tools/`](tools/) | Arduino Cloud API scripts that create the Thing variables and the Free and Pro dashboards |
-| [`python/receipts.py`](python/receipts.py), [`printer.py`](python/printer.py), [`birdinfo.py`](python/birdinfo.py), [`history.py`](python/history.py) | Stage 2: receipt layouts, printer output, silhouettes and descriptions, and the detection log |
-| [`docs/plan-v2-printer.md`](docs/plan-v2-printer.md) | Stage 2 plan, and what was tested on the way |
+| [`python/receipts.py`](python/receipts.py), [`printer.py`](python/printer.py), [`birdinfo.py`](python/birdinfo.py), [`history.py`](python/history.py) | Receipt layouts, printer output, silhouettes and descriptions, and the detection log |
+| [`python/remote.py`](python/remote.py), [`places.py`](python/places.py) | Following another BirdBox through the Arduino Cloud API, and its place name |
+| [`python/setup_wizard.py`](python/setup_wizard.py), [`wifi.py`](python/wifi.py) | Back ends for the setup wizard's Cloud step and the Wi-Fi controls |
+| [`sketch/sketch.ino`](sketch/sketch.ino) | MCU side: non-blocking servo moves, song playback, buttons and printer output, driven over the Router Bridge |
+| [`assets/setup.html`](assets/setup.html), [`assets/index.html`](assets/index.html) | The setup wizard and the debug page, on port 7000 |
+| [`hardware/`](hardware/) | The printed enclosure (STL, STEP and its FreeCAD script), drawings, and the outdoor mic holder |
+| [`tools/`](tools/) | Arduino Cloud API scripts for the Thing variables and dashboards, and the Wi-Fi helper |
+| [`docs/project-hub.md`](docs/project-hub.md) | The build guide |
+| [`docs/assembly/`](docs/assembly/) | CAD assembly sheets, one per step, and a PDF of all of them |
+| [`docs/arduino-cloud.md`](docs/arduino-cloud.md) | Arduino Cloud Thing and dashboard setup by hand |
+| [`docs/plan-v3.md`](docs/plan-v3.md), [`plan-v2-printer.md`](docs/plan-v2-printer.md) | How v3 and the printer stage were designed and tested |
 
 ## What you need
 
-### Stage 1
-
 | Part | Notes |
 |---|---|
-| Arduino UNO Q | 2 GB or 4 GB. Connected to Wi-Fi and to Arduino App Lab. |
-| [Mini USB Microphone](https://thepihut.com/products/mini-usb-microphone) (The Pi Hut) | Tiny USB-A mic that fits the printed outdoor holder. Any USB mic works. An analog mic also works on the 3.5 mm **TRRS** jack of the UNO Media Carrier (ASX00083), but it must be a 4-pole headset plug (CTIA); a plain TS/TRS lavalier plug only records noise. |
-| [UGREEN USB-C to USB-A adapter](https://www.amazon.co.uk/UGREEN-Adapter-10Gbps-iPhone-MacBook-Grey/dp/B0B9N3QSL3) | Goes in the mic holder with the mic. |
-| [UGREEN USB-C extension cable](https://www.amazon.co.uk/UGREEN-Extension-Extender-Compatible-Thunderbolt/dp/B08NTCD6VQ) | Runs from the mic holder outside to the board indoors. |
-| [Arduino USB-C Hub (8-in-1)](https://store.arduino.cc/products/usb-c-hub-8-in-1) (TPX00241) | Powers the UNO Q through its USB-C power passthrough, and the mic through its data port. Needed because the UNO Q's USB-C port doesn't supply power to USB devices. |
-| FS90R continuous-rotation micro servo | Same body as an SG90, so it fits the printed assembly. Driven directly from D9, no driver board. |
-| Modulino Buzzer + Qwiic cable | Optional. Without it everything works and birdsong is silent. |
-| A wooden bird box | A real one. You'll cut a second, larger hole in it for the bird. |
-| A small bird | A felt robin is ideal. Pick whatever bird suits you. |
-| 3D-printed parts | Mic holder, linear servo assembly and servo gear — see [Building the hardware](#building-the-hardware). |
-| ~60 mm hole saw, small wood screws, silicone sealant or hot glue | For mounting and weatherproofing. |
-| USB-C power supply | Plugs into the hub's power port and powers everything. A basic 5 W charger is enough. |
-| Arduino Cloud account | Stage 1 uses 24 Thing variables, stage 2 another 8. The Free plan allows 5 per Thing, and there's a ready-made Free dashboard — see [Arduino Cloud plans](docs/arduino-cloud.md#which-plan-you-need). |
+| Arduino UNO Q | 2 GB or 4 GB, set up in Arduino App Lab and on Wi-Fi |
+| [Arduino Modulino Buzzer](https://www.amazon.co.uk/Arduino-Modulino-ABX00108-Interface-Programmable/dp/B0F8X44555) (ABX00108) + Qwiic cable | Optional. Without it everything works and birdsong is silent. |
+| [FS90R continuous-rotation micro servo](https://www.amazon.co.uk/DIYmalls-Feetech-Continuous-Rotation-Microbit/dp/B092VN3MTX) | SG90-size, so it fits the printed rail. Driven straight from a pin. |
+| [CSN-A2 thermal printer](https://thepihut.com/products/mini-thermal-receipt-printer) (The Pi Hut) or the cheaper [embedded 58 mm printer](https://www.amazon.co.uk/SHUAIGUO-1-Embedded-Printing-Apparatus-Self-Service/dp/B0DSJ79384/) | Optional. 58 mm paper, TTL serial, on the MCU's serial pins. Plus a roll of 58 mm thermal paper. |
+| 2–4 [16 mm panel-mount momentary push buttons](https://thepihut.com/products/16mm-panel-mount-momentary-pushbutton-black) | Optional. Normally open; each goes from a pin to GND. |
+| [Anker 332 USB-C hub](https://www.amazon.co.uk/Anker-Display-MacBook-Thinkpad-Laptops/dp/B0BQLLB61B/) | Powers the UNO Q through its PD-in port and the mic through its data port. The [Arduino USB-C Hub](https://store.arduino.cc/products/usb-c-hub-8-in-1) (TPX00241) works too. |
+| [USB-C to USB-C cable](https://www.amazon.co.uk/Anker-Charging-MacBook-Galaxy-Charger-Black/dp/B088NRLMPV/) and a USB-C charger of at least 15 W | The printer runs from the board's 5V, so a 5 W charger isn't enough. |
+| [Dupont jumper wires](https://www.amazon.co.uk/Yakomon-240pcs-Multicolored-Dupont-Breadboard-MF-MM-FF/dp/B09KR7Z4PF/) (M-F, M-M, F-F) | All the wiring. One is soldered to each button tab. |
+| A small bird | A [felt clip-on robin](https://www.amazon.co.uk/Christmas-Robins-Clip-On-decorations/dp/B00KX0LKTM) is ideal. |
+| [Mini USB microphone](https://www.amazon.co.uk/Microphone-RILL-Cancelling-Omnidirectional-Recording/dp/B0HN2GWC96/), a USB-C to USB-A adapter and a [USB-C extension cable](https://www.amazon.co.uk/AXFEE-Extension-Extender-Transfer-MacBook/dp/B0DDY62YDM/) | Optional: not needed for a box that plays another BirdBox's birds. The mic goes outside; the extension runs it to the hub's USB-C data port. See [Microphones](#microphones). |
+| 3D-printed enclosure | Eight parts, PLA or PETG: see [`hardware/README.md`](hardware/README.md#printed-enclosure). |
+| M3 self-tapping screws | 10 × M3 × 10 and 8 × M3 × 12 countersunk, 8 × M3 × 8 and 4 × M3 × 10 pan head. 3 mm wood screws also work. |
+| Arduino Cloud account | Free plan for the five-variable dashboard; Maker plan for all 32 variables and for sending birds to another BirdBox. See [Arduino Cloud setup](#arduino-cloud-setup). |
 
-### Stage 2 (optional)
-
-| Part | Notes |
-|---|---|
-| [RS PRO thermal panel printer](https://uk.rs-online.com/web/p/panel-printers/1785731) (RS 178-5731) | A rebadged SPRT SP-RMD9: 58 mm paper, 384 dots per line, 3 KB buffer. Connects to the MCU's serial pins (SCL/SDA). Needs its **own 5–8.5 V, 3 A supply**, and a MAX3232 level-shifter module if its serial port is RS-232. See [Thermal printer and buttons](#thermal-printer-and-buttons-optional). |
-| 58 mm thermal paper roll | Up to 40 mm diameter. |
-| 5–8.5 V, 3 A supply for the printer | Towards 8.5 V prints darker. |
-| 1–2 panel-mount momentary push buttons | Normally open, for printing a bird card and the daily summary. |
-| Jumper wires | Printer RX, TX, CTS and GND; each button to its pin and GND. |
+The build guide's [Components and supplies](docs/project-hub.md#components-and-supplies)
+has prices and the full screw list.
 
 ## Wiring
 
-![BirdBox wiring: servo on D9, 5V and GND; Modulino Buzzer on Qwiic; USB-C hub powering the UNO Q and the outdoor USB mic; printer on SCL/SDA with CTS on D4; buttons on D2 and D3](docs/images/wiring-diagram.png)
+![BirdBox v3 wiring on the UNO Q header: servo on D9, 3V3 and GND; buttons on D2–D5 with a shared GND; printer RX on SCL, TX on SDA, power on 5V; Modulino Buzzer on Qwiic](docs/images/v3/wiring-v3.png)
 
 | From | To |
 |---|---|
-| FS90R orange / yellow (signal) | **D9** |
-| FS90R red (V+) | **5V** |
-| FS90R brown / black (GND) | **GND** |
+| FS90R orange (signal) | **D9** |
+| FS90R red (V+) | **3V3** (the printer has 5V) |
+| FS90R brown (GND) | **GND** |
+| Button 1 (prints the bird card by default) | **D2** |
+| Button 2 (prints the daily summary by default) | **D3** |
+| Buttons 3 and 4, optional (another BirdBox's card and summary) | Any free pin, e.g. **D4** and **D5**. Set them in the wizard. |
+| The buttons' other tabs, joined together | **GND** |
+| CSN-A2 RX (data in) | **SCL** (D21, MCU TX) |
+| CSN-A2 TX (data out), optional | **SDA** (D20, MCU RX), for status replies |
+| CSN-A2 GND | **GND** |
+| CSN-A2 power (VH) and its GND | **5V** and **GND** |
 | Modulino Buzzer | **Qwiic** connector |
-| Button 1, optional (prints the bird card by default) | **D2** and **GND** |
-| Button 2, optional (prints the daily summary by default) | **D3** and **GND** |
-| Thermal printer RX, optional | **SCL** (D21, MCU TX), through a MAX3232 if the printer is RS-232 |
-| Thermal printer TX, optional | **SDA** (D20, MCU RX), for status replies; optional |
-| Thermal printer CTS (busy), optional | A free pin such as **D4** |
-| Thermal printer GND | **GND** (shared ground for the serial link) |
-| Thermal printer power | Its own 5–8.5 V, 3 A supply |
-| USB-C hub | Hub's USB-C plug → UNO Q's USB-C port; power supply → hub's **power** port |
-| Microphone | Mic → USB-C adapter → USB-C extension cable → hub's USB-C **data** port |
+| USB-C hub | Hub's cable → UNO Q's USB-C port; charger → hub's **PD-in** port |
+| Microphone | Mic → USB-C adapter → USB-C extension → hub's USB-C **data** port |
+
+- **Pins are settings.** The servo can use D2, D3 or D5–D13; buttons any free digital
+  (D2–D13) or analog (A0–A5) pin; the printer SCL/SDA or D0/D1. The wizard finds a
+  button's pin when you press it, refuses a pin that's already in use, and draws the
+  wiring diagram from your settings.
+- **The printer on 5V** was tested in the printed enclosure. Printing draws a lot of
+  current, so use a charger of at least 15 W. If prints fade or the board restarts
+  while printing, give the printer its own 5–9 V, 2 A supply, with its GND still joined
+  to the board's, and the servo's red wire can go back to 5V. The base has cable-tie
+  slots for a USB power breakout for that supply.
+- **The UNO Q's pins are 3.3 V.** The CSN-A2's TTL serial connects directly. An RS-232
+  printer needs a MAX3232 module.
+- **The board's TX goes to the printer's RX.** Go by the labels on the printer's cable.
 
 > **Why the hub?** The UNO Q's USB-C port only *takes* power: it never supplies
 > 5 V to what's plugged into it, even when the board runs from VIN. A USB mic
 > plugged straight into the board, or through a plain adapter, gets no power and
-> never shows up. The Arduino USB-C Hub fixes that and powers the board through its
-> passthrough at the same time, so nothing needs to go on VIN.
+> never shows up. A USB-C hub with power passthrough fixes that and powers the board
+> at the same time, so nothing needs to go on VIN.
 
-## Building the hardware
+### Microphones
 
-The print files are in [`hardware/`](hardware/), as STL for printing and STEP
-for editing.
+The mic has to be outside to hear birds well; the box can stay indoors. Any USB mic
+works. An analog mic also works on the 3.5 mm **TRRS** jack of the UNO Media Carrier
+(ASX00083), but it must be a 4-pole headset plug (CTIA); a plain TS/TRS lavalier plug
+only records noise.
 
-| File | What it is |
-|---|---|
-| `birdbox-mic-holder.stl` / `.step` | A small outdoor housing for the mic and its USB-C adapter |
-| `birdbox-servo-assembly-print-in-place.stl` | The linear servo assembly, printed in one piece |
-| `birdbox-servo-assembly.step` | The servo assembly as an editable model |
-| `servo-gear.stl` / `.step` | The pinion gear that goes on the servo |
-| `birdbox-enclosure-*.stl` / `.step` | Optional printed bird box (base, front with the servo frame built in, two sides, back plate, roof, printer plate, base cover) in place of a wooden one: see [`hardware/README.md`](hardware/README.md#printed-enclosure) |
+[`hardware/birdbox-mic-holder.stl`](hardware/) is a small outdoor housing for the
+[Pi Hut Mini USB Microphone](https://thepihut.com/products/mini-usb-microphone) and its
+USB-C to USB-A adapter. Plug the mic into the adapter and the adapter into the
+extension cable, fit them in the holder with the cable out of the back, and fill the
+holder with silicone sealant or hot glue to waterproof it. **Keep the microphone's
+sound port clear**: cover it with tape while you fill, and remove it afterwards. Use
+the debug page's **Recorded sample** to check the mic still hears clearly.
 
-### Outdoor microphone
+## Building the box
 
-The mic has to be outside to hear birds well. The board stays indoors.
+The full build, with a photo of every step, is in the
+[build guide](docs/project-hub.md#step-1-print-the-parts). In short:
 
-1. Print the mic holder.
-2. Plug the Mini USB Microphone into the USB-C to USB-A adapter, then plug the
-   adapter into the USB-C extension cable.
-3. Put the mic and adapter in the holder, with the cable coming out of the back.
-4. Fill the holder with silicone sealant or hot glue to waterproof it.
-   **Keep the microphone's sound port clear** — cover it with tape while you fill
-   and remove it afterwards. A blocked port means a deaf box.
-5. Mount the holder outside, somewhere sheltered from rain and wind, and run the
-   cable indoors to the USB-C data port on the hub.
+1. **Print** the eight parts in [`hardware/`](hardware/README.md#printed-enclosure).
+   Only the front needs supports, under the rack.
+2. **Fit the parts to their panels** while they lie flat: buttons and the printer (in
+   its plate, turned so its solid block is at the front) in the base, the servo and
+   bird on the front, the Modulino on the right side, the UNO Q on the back plate.
+3. **Wire everything** to the UNO Q with the panels still flat.
+4. **Close up:** base onto the back plate, front on the base, the hub in the top, the
+   right side, the left side, then the roof and the back plate's top screws.
+5. **Fit the cover**, with the paper through its slot, and hang the box on a wall screw
+   through the keyhole.
 
-Use the debug UI's **Recorded sample** to check the mic still hears clearly once
-it's sealed.
-
-### Servo assembly and bird
-
-<img src="docs/images/stills/08_inside_servo_robin.jpg" alt="Inside the box: the FS90R servo, printed rack and gear, with the felt robin on the arm" width="560">
-
-The linear servo assembly is based on
-[Linear servo using SG90 9g servo](https://www.printables.com/model/1566678-linear-servo-using-sg90-9g-servo) by
-**lingeswaran** on Printables (CC BY). The servo gear is from that design too.
-
-1. **Print the assembly** print-in-place: put the **mounting face on the build
-   plate** and use **organic supports**. Then print the **servo gear**.
-2. **Fit the gear** to the FS90R's output shaft with the servo's screw, or glue it.
-3. **Mount the servo** in the assembly so the gear meshes with the rack.
-4. **Cut the bird hole.** Use a ~60 mm hole saw on the front of a real bird box,
-   big enough for your bird to pass through. Keep the original entrance hole if
-   you want real birds to move in.
-5. **Attach the bird** to the end of the assembly's arm.
-6. **Screw the assembly inside the box** so that the bird sits just inside the
-   hole when retracted, and pokes out when the servo drives out.
-7. Wire the servo to the UNO Q (see [Wiring](#wiring)), start the app, and
-   [calibrate the rail](#calibrating-the-rail). The assembly's ends act as the hard
-   stops the app relies on.
-
-If the bird goes in when it should come out, flip `OUT_SIGN` (see [Calibrating the rail](#calibrating-the-rail)).
+[`docs/assembly/`](docs/assembly/) has a CAD sheet for each part of the assembly, and
+`hardware/drawings/` shows where every part and cable goes, with the clearances.
+The servo rail is based on
+[Linear servo using SG90 9g servo](https://www.printables.com/model/1566678-linear-servo-using-sg90-9g-servo)
+by **lingeswaran** (CC BY), built into the front panel. On its own, the original
+assembly (`hardware/birdbox-servo-assembly-print-in-place.stl`, mounting face on the
+plate, organic supports) and `servo-gear.stl` fit inside any box.
 
 ## Install
 
@@ -165,80 +170,7 @@ cd ~/ArduinoApps
 git clone https://github.com/jimbruges/birdbox.git birdbox
 ```
 
-The app then shows up under **My Apps** in Arduino App Lab. Before starting it,
-set up Arduino Cloud.
-
-## Arduino Cloud setup
-
-| BirdBox Pro | BirdBox Free |
-|---|---|
-| ![BirdBox Pro dashboard: listening status, last bird, confidence gauge, detection log, charts, switches and calibration sliders](docs/images/dashboard-pro-desktop.png) | ![BirdBox Free dashboard: last bird, detections today, three switches, a list of birds heard and a detections chart](docs/images/dashboard-free-desktop.png) |
-
-The short version — the full walkthrough, with every variable's type, permission
-and recommended widget, is in **[docs/arduino-cloud.md](docs/arduino-cloud.md)**:
-
-1. **Connect the board:** App Lab → **Settings → Arduino Cloud → Connect device**.
-   Wait for **Connected**.
-2. **Open the board's Thing** at [app.arduino.cc/things](https://app.arduino.cc/things).
-3. **Add the variables** listed below (24 for stage 1, 32 with the printer), or let `tools/setup_cloud.py` create them through the API ([quick setup](docs/arduino-cloud.md#quick-setup-with-the-api)). Names must match exactly — check the
-   **Declaration** field shows the same name.
-4. **Build the dashboard** from the layout in the guide.
-5. **Start the app.** Any variable with no Cloud value yet is seeded from the
-   board's current value on first connect.
-
-**On the Free plan (5 variables per Thing)?** Create only `last_species`,
-`detections_today`, `servo_enabled`, `birdsong_enabled` and `debug_ui` (the
-**BirdBox Free** dashboard uses exactly these), then set everything else in the debug UI's **Settings** card. Settings are saved on the
-board (`data/settings.json`) and survive restarts. Every variable below is optional.
-
-### Settings — permission _Read & Write_ (Cloud → board)
-
-| Variable | Cloud type | Range | Default | What it does |
-|---|---|---|---|---|
-| `min_confidence` | Floating Point Number | `0.01`–`0.99` | `0.5` | Score a species must reach to count as detected. Clamped. |
-| `sensitivity` | Floating Point Number | `0.5`–`1.5` | `1.0` | Steepness of BirdNET's score curve. See [Tuning detection](#tuning-detection). Clamped. |
-| `cooldown_seconds` | Integer Number | `0`+ | `30` | Quiet period **per species**. `0` reports every window; `300` gives at most one blackbird every 5 min. |
-| `range_filter` | Boolean | | `false` | Restricts BirdNET to species plausible at `latitude`/`longitude` and the time of year. |
-| `latitude` | Floating Point Number | `-90`–`90` | `0.0` | Decimal degrees, **north** positive. Cambridge UK is `52.2053`. |
-| `longitude` | Floating Point Number | `-180`–`180` | `0.0` | Decimal degrees, **east** positive. Cambridge UK is `0.1218`, New York `-74.0060`. |
-| `servo_enabled` | Boolean | | `true` | Master switch for the servo. Detections still reach the Cloud when off. |
-| `birdsong_enabled` | Boolean | | `true` | Plays a simulated song for each detected species on the Modulino Buzzer. |
-| `hold_for_song` | Boolean | | `true` | Keeps the bird out until its song has finished, plus 0.3 s. |
-| `travel_ms` | Integer Number | `50`–`3000` | `320` | Stop-to-stop travel time, expressed at 100% speed. The main calibration value. |
-| `servo_speed` | Integer Number | `10`–`100` | `40` | Percent of full speed. A move takes `travel_ms × 100 / servo_speed + home_overrun`. |
-| `home_overrun` | Integer Number | `0`–`1000` | `30` | Extra drive time into each stop, so the rail always seats. |
-| `hold_ms` | Integer Number | `0`–`30000` | `500` | How long the bird stays out. With `hold_for_song` on, this is the minimum. |
-| `servo_command` | Character String | `in` `out` `test` `stop` `song` `card` `summary` `line` | `""` | Test and print commands from a **Messenger** widget. Cleared by the app after each command. |
-| `debug_ui` | Boolean | | `false` | Switches the [debug web UI](#debug-web-ui) on port 7000 on and off. |
-| `printer_enabled` | Boolean | | `true` | Master switch for the [printer](#thermal-printer-and-buttons-optional). With no printer attached, prints are skipped. |
-| `print_each_detection` | Boolean | | `false` | Prints one compact line per detection, building a scroll. |
-| `card_picture` | Boolean | | `true` | PhyloPic silhouette on the bird card. |
-| `card_song` | Boolean | | `true` | Vocalisation Chart on the bird card. |
-| `card_description` | Boolean | | `true` | Short encyclopaedia entry on the bird card. |
-| `card_llm` | Boolean | | `true` | Write that entry with the local LLM (otherwise the first sentence of Wikipedia). |
-| `card_credits` | Boolean | | `true` | Print the small picture and text credits on the card. |
-| `summary_hour` | Integer Number | `-1`–`23` | `-1` | Prints the daily summary at this hour. `-1` is off. |
-
-`latitude` and `longitude` of exactly `0.0, 0.0` mean "not set", so the range filter
-stays off until you enter real coordinates.
-
-### Results — permission _Read Only_ (board → Cloud)
-
-| Variable | Cloud type | Example | Notes |
-|---|---|---|---|
-| `last_species` | Character String | `Eurasian Blackbird` | Common name, in the `BIRDNET_LOCALE` language. |
-| `last_scientific_name` | Character String | `Turdus merula` | Stable across locales. |
-| `last_confidence` | Floating Point Number | `0.743` | `0`–`1`, 3 decimals. |
-| `last_detection_at` | Character String | `2026-11-05T07:14:22` | ISO 8601, board time (UTC unless you changed the board's timezone). |
-| `detections_today` | Integer Number | `47` | Resets at midnight, board time. |
-| `species_today` | Integer Number | `9` | Distinct species today. Resets at midnight. |
-| `listening` | Boolean | `true` | `true` only while a microphone is open. Your "is it alive" light. |
-| `servo_state` | Character String | `in` | `in`, `out`, `moving`, or `unknown` (after a `stop` mid-travel). |
-| `detection_log` | Character String | `07:14 European Robin 92%` | One line per detection, for a Messenger widget to show as a running log. |
-
-## First run
-
-Start the app from App Lab, or:
+The app then shows up under **My Apps** in Arduino App Lab. Start it from App Lab, or:
 
 ```bash
 arduino-app-cli app start ~/ArduinoApps/birdbox
@@ -260,6 +192,178 @@ On every boot the sketch drives the rail inwards once, so it always starts at th
 inner stop. The app starts without a microphone and checks for one every 10 s, so
 you can plug one in or swap it while it runs.
 
+Then open the [setup wizard](#setup-wizard).
+
+## Wi-Fi and the setup hotspot
+
+Install the Wi-Fi helper once, on the board:
+
+```bash
+cd ~/ArduinoApps/birdbox && sudo sh tools/wifi/install.sh
+```
+
+Then, whenever the box can't find a saved Wi-Fi network for a couple of minutes (a
+new house, a changed password), it starts an open hotspot called
+**BirdBox-Setup**, the same name on every box, so one "join Wi-Fi" QR code
+(`WIFI:T:nopass;S:BirdBox-Setup;;`) works for all of them. The back plate has that
+code printed into it ([how to colour it](hardware/README.md#back-plate-qr-code)).
+Join it from a phone: a sign-in page opens on the BirdBox debug page, where the
+**Wi-Fi** card lists the networks around and joins one with its password. With a
+printer, the box also prints a slip saying what to join. When the hotspot isn't used
+for 5 minutes, the box tries its saved networks again, so a router that was off comes
+back by itself.
+
+The debug page's Wi-Fi card (and the wizard's Wi-Fi step) also work on your normal
+network: see the signal, join another network, save one that's out of range for
+later, forget one, or start the hotspot by hand. After joining, the box is at
+`http://<hostname>.local:7000`. `sudo sh tools/wifi/install.sh --uninstall` removes it
+all. Details in [docs/plan-v3.md](docs/plan-v3.md#wi-fi-hotspot-and-captive-portal).
+
+## Setup wizard
+
+<img src="docs/images/v3/wizard/welcome.png" alt="The setup wizard's welcome page, with the steps listed on the left" width="560">
+
+Open `http://<board-ip>:7000/setup.html`, or **Open the setup wizard** at the top of the
+debug page. It runs on the debug UI, which is on by default. Each step tests the real
+hardware and saves as you go; `setup.html#printer` (or any step's id) opens a step
+directly. It works on a phone.
+
+| Step | What it checks or sets |
+|---|---|
+| Welcome | What you'll need |
+| Wi-Fi | The connection and signal; join, save or forget a network (needs the [Wi-Fi helper](#wi-fi-and-the-setup-hotspot)) |
+| Arduino Cloud | The board's connection and Thing; saves an API key; creates the Thing's variables and the Free, or Free and Pro, dashboards |
+| Board and power | The sketch is answering; the wiring diagram for your settings |
+| Listening | Microphone (live level meter), another BirdBox, or both; picks the other unit from your Things |
+| Buzzer | Modulino found; plays a test song |
+| Servo and bird | Signal pin; direction ("did the bird come out?", reversed if not); speed, travel, overrun and hold |
+| Buttons | Press and hold a button and the wizard finds its pin; what each of the four does |
+| Printer | Preset (CSN-A2, RS PRO, USB or none); wiring and baud; text test; image command; feed; proportions from a 30 mm square; darkness; which way up; a real card |
+| Location | Latitude, longitude, range filter |
+| Finished | The whole setup, the wiring, and anything that doesn't fit together |
+
+While the wizard looks for a button's pin, every button's action is paused, so pressing
+one doesn't print. Settings that are valid alone but don't work together (a button
+that prints with printing off, a pin used twice, following another BirdBox with none
+chosen, the range filter with no location) are listed on the Finished step and the
+debug page, each linked to the step that fixes it.
+
+## Arduino Cloud setup
+
+| BirdBox Pro | BirdBox Free |
+|---|---|
+| ![BirdBox Pro dashboard: listening status, last bird, confidence gauge, detection log, charts, switches and calibration sliders](docs/images/dashboard-pro-desktop.png) | ![BirdBox Free dashboard: last bird, detections today, three switches, a list of birds heard and a detections chart](docs/images/dashboard-free-desktop.png) |
+
+1. **Connect the board:** App Lab → **Settings → Arduino Cloud → Connect device**.
+   Wait for **Connected**. The board is now the Associated Device of a Thing at
+   [app.arduino.cc/things](https://app.arduino.cc/things).
+2. **Add the variables.** The easy way: create an API key at
+   [app.arduino.cc/api-keys](https://app.arduino.cc/api-keys), paste it into the
+   wizard's **Arduino Cloud** step, and press **Create them**. It adds the variables
+   and the dashboards, named after the Thing ("BirdBox Pro - Birdbox 2"), and never
+   changes a dashboard that shows another Thing's variables. Or use
+   `tools/setup_cloud.py` ([quick setup](docs/arduino-cloud.md#quick-setup-with-the-api)),
+   or add them by hand from [docs/arduino-cloud.md](docs/arduino-cloud.md). Names must
+   match exactly.
+3. **Start the app.** Any variable with no Cloud value yet is seeded from the board's
+   current value on first connect.
+
+There are 32 variables (24 without the printer). **On the Free plan (5 variables per
+Thing)**, create only `last_species`, `detections_today`, `servo_enabled`,
+`birdsong_enabled` and `debug_ui` (the **BirdBox Free** dashboard uses exactly these),
+then set everything else in the wizard or the debug page. Settings are saved on the
+board (`data/settings.json`) and survive restarts. Every variable is optional.
+
+The API key is saved on the board in `data/cloud-credentials.json` (mode 600,
+gitignored), after the wizard checks it with Arduino Cloud. It's sent from the browser
+to the board over plain HTTP, so enter it on your own network.
+
+### Settings — permission _Read & Write_ (Cloud → board)
+
+| Variable | Cloud type | Range | Default | What it does |
+|---|---|---|---|---|
+| `min_confidence` | Floating Point Number | `0.01`–`0.99` | `0.5` | Score a species must reach to count as detected. Clamped. |
+| `sensitivity` | Floating Point Number | `0.5`–`1.5` | `1.0` | Steepness of BirdNET's score curve. See [Tuning detection](#tuning-detection). Clamped. |
+| `cooldown_seconds` | Integer Number | `0`+ | `30` | Quiet period **per species**. `0` reports every window; `300` gives at most one blackbird every 5 min. |
+| `range_filter` | Boolean | | `false` | Restricts BirdNET to species plausible at `latitude`/`longitude` and the time of year. |
+| `latitude` | Floating Point Number | `-90`–`90` | `0.0` | Decimal degrees, **north** positive. Cambridge UK is `52.2053`. |
+| `longitude` | Floating Point Number | `-180`–`180` | `0.0` | Decimal degrees, **east** positive. Cambridge UK is `0.1218`, New York `-74.0060`. |
+| `servo_enabled` | Boolean | | `true` | Master switch for the servo. Detections still reach the Cloud when off. |
+| `birdsong_enabled` | Boolean | | `true` | Plays a simulated song for each detected species on the Modulino Buzzer. |
+| `hold_for_song` | Boolean | | `true` | Keeps the bird out until its song has finished, plus 0.3 s. |
+| `travel_ms` | Integer Number | `50`–`3000` | `320` | Stop-to-stop travel time, expressed at 100% speed. The main calibration value. |
+| `servo_speed` | Integer Number | `10`–`100` | `40` | Percent of full speed. A move takes `travel_ms × 100 / servo_speed + home_overrun`. |
+| `home_overrun` | Integer Number | `0`–`1000` | `30` | Extra drive time into each stop, so the rail always seats. |
+| `hold_ms` | Integer Number | `0`–`30000` | `500` | How long the bird stays out. With `hold_for_song` on, this is the minimum. |
+| `servo_command` | Character String | `in` `out` `test` `stop` `song` `card` `summary` `line` `card_cloud` `summary_cloud` `line_cloud` | `""` | Test and print commands from a **Messenger** widget. Cleared by the app after each command. |
+| `debug_ui` | Boolean | | `true` | Switches the [setup wizard and debug page](#debug-web-ui) on port 7000 on and off. |
+| `printer_enabled` | Boolean | | `true` | Master switch for the [printer](#thermal-printer-and-buttons). With no printer attached, prints are skipped. |
+| `print_each_detection` | Boolean | | `false` | Prints one compact line per detection, building a scroll. |
+| `card_picture` | Boolean | | `true` | PhyloPic silhouette on the bird card. |
+| `card_song` | Boolean | | `true` | Vocalisation Chart on the bird card. |
+| `card_description` | Boolean | | `true` | Short encyclopaedia entry on the bird card. |
+| `card_llm` | Boolean | | `true` | Write that entry with the local LLM (otherwise the first sentence of Wikipedia). |
+| `card_credits` | Boolean | | `true` | Print the small picture and text credits on the card. |
+| `summary_hour` | Integer Number | `-1`–`23` | `-1` | Prints the daily summary at this hour. `-1` is off. |
+
+`latitude` and `longitude` of exactly `0.0, 0.0` mean "not set", so the range filter
+stays off until you enter real coordinates.
+
+### Results — permission _Read Only_ (board → Cloud)
+
+| Variable | Cloud type | Example | Notes |
+|---|---|---|---|
+| `last_species` | Character String | `Eurasian Blackbird` | Common name, in the `BIRDNET_LOCALE` language. |
+| `last_scientific_name` | Character String | `Turdus merula` | Stable across locales. |
+| `last_confidence` | Floating Point Number | `0.743` | `0`–`1`, 3 decimals. |
+| `last_detection_at` | Character String | `2026-11-05T07:14:22` | ISO 8601, board time (UTC unless you changed the board's timezone). A new value is a new bird for a BirdBox following this one. |
+| `detections_today` | Integer Number | `47` | Resets at midnight, board time. |
+| `species_today` | Integer Number | `9` | Distinct species today. Resets at midnight. |
+| `listening` | Boolean | `true` | `true` only while a microphone is open. Your "is it alive" light. |
+| `servo_state` | Character String | `in` | `in`, `out`, `moving`, or `unknown` (after a `stop` mid-travel). |
+| `detection_log` | Character String | `07:14 European Robin 92%` | One line per detection, for a Messenger widget to show as a running log. |
+
+## Another BirdBox's birds, through Arduino Cloud
+
+<img src="docs/images/v3/wizard/listen.png" alt="The wizard's Listening step, set to follow another BirdBox called Jims Garden" width="560">
+
+**Listening** (`listen_mode`) can be this unit's microphone, another BirdBox, or both:
+
+| Mode | Microphone | Another BirdBox's birds |
+|---|---|---|
+| This unit's microphone (default) | Yes | – |
+| Another BirdBox | Not needed | Played, printed and logged as this unit's own |
+| Both | Yes | Logged separately, with their own cards and summary |
+
+- **Another BirdBox:** this unit plays the song, pushes the bird out, logs it and
+  prints the card for each bird the other unit hears. Put it anywhere with Wi-Fi.
+- **Both:** the microphone for this unit's own birds, and the other unit's birds
+  logged separately, with their own cards and daily summary on the optional buttons
+  3 and 4. They sing and move the bird only with `cloud_birds_act` on. They aren't
+  counted in this unit's Cloud variables, and the daily summary prints this unit's
+  register and then the other's.
+
+Choose the other unit in the wizard's **Listening** step, from the Things in your
+Cloud space, or paste its Thing ID. `python/remote.py` reads its `last_species`,
+`last_scientific_name`, `last_confidence`, `last_detection_at` and location from the
+Arduino Cloud API every 5 seconds, so this unit needs an API key, and the other unit
+needs the full variable set (Maker plan). A Thing can't read another Thing's variables
+on the device, hence the API. On start-up the other unit's last bird is the baseline,
+so a restart doesn't replay it. Two birds within one poll arrive as one (the last).
+
+<img src="docs/images/v3/receipt-from-another-birdbox.png" alt="A bird card from another BirdBox: a black band says FROM JIMS GARDEN, nearby, near York, above the Redwing card" width="300">
+
+**Receipts from another BirdBox** start with a black band: **FROM** its Thing name, its
+distance and direction from this box ("206 km S", or "nearby"), and where it is ("near
+York"). The place name is looked up once from OpenStreetMap's Nominatim, at village
+level, and cached in `data/places.json`; until then, or offline, the band shows the
+coordinates. Scroll lines get a small name tag. The band costs about 7 mm of paper.
+
+The debug page shows a card for the box being followed: whether it's being read (or
+the error), its last bird, today's count, its recent birds, and a preview and **Print
+this** for each of its receipts. The new `servo_command` words and button actions
+`card_cloud`, `summary_cloud` and `line_cloud` print its receipts.
+
 ## Calibrating the rail
 
 An FS90R is a **continuous-rotation** servo: the pulse width sets speed and
@@ -268,8 +372,10 @@ stops do the positioning. Every move drives towards one stop for
 `travel_ms × 100 / servo_speed + home_overrun` milliseconds, then the servo is
 detached so it stops pushing.
 
-The defaults (`travel_ms` 320, `servo_speed` 40, `home_overrun` 30, `hold_ms` 500)
-were tuned on the prototype's ~140° rail. For a different rail, use the debug UI's
+The wizard's **Servo and bird** step walks through this. The defaults (`travel_ms`
+320, `servo_speed` 40, `home_overrun` 30, `hold_ms` 500) were tuned on the first
+wooden box's rail with the servo on 5V. On the printed front panel with the servo on
+3V3, mine runs at 85 % speed and 690 ms travel. To tune by hand, use the debug page's
 Servo card or the dashboard's Messenger widget (`servo_command`):
 
 | Command | What it does |
@@ -282,6 +388,7 @@ Servo card or the dashboard's Messenger widget (`servo_command`):
 | `card` | Print the bird card for the last species heard (with a printer attached). |
 | `summary` | Print the daily summary. |
 | `line` | Print a scroll line for the last detection. |
+| `card_cloud`, `summary_cloud`, `line_cloud` | The same receipts for the BirdBox this one follows. |
 
 1. Set `servo_speed` to how fast you want the bird to move.
 2. Send `out`, then `in`. If the bird stops short of a stop, raise `travel_ms`. If
@@ -290,13 +397,14 @@ Servo card or the dashboard's Messenger widget (`servo_command`):
 
 An FS90R is not linear in speed, so recheck after changing `servo_speed`.
 
-**Rail goes the wrong way?** Flip `const int OUT_SIGN = -1;` to `+1` at the top of
-`sketch/sketch.ino`. **Servo creeps when idle?** It shouldn't, since the sketch
-detaches it, but you can trim `NEUTRAL_US` (default `1500`) a few µs either way.
+**Rail goes the wrong way?** Turn on *Reverse direction* (`servo_reverse`) in the
+wizard or the debug page. **Servo creeps when idle?** It shouldn't, since the sketch
+detaches it, but you can trim `NEUTRAL_US` (default `1500`) a few µs either way at the
+top of `sketch/sketch.ino`.
 
-**Board resets when the servo moves?** That's the servo's stall current on the 5 V
-rail. Try a stronger charger for the hub, or add a bulk capacitor (e.g.
-470 µF) across the servo's 5 V and GND.
+**Board resets when the servo moves?** That's the servo's stall current. Try a
+stronger charger for the hub, or add a bulk capacitor (e.g. 470 µF) across the servo's
+power and GND.
 
 The built-in LED lights while the bird is moving or out, so you can test the whole chain
 — mic → BirdNET → Bridge → MCU — with nothing attached. The sketch logs `Buzzer
@@ -331,9 +439,9 @@ With the servo on, the song starts once the bird reaches the outer stop, and (wi
 when the song is sent, through the bird's out move, to the end of the song plus
 0.5 s (`BIRDSONG_MUTE_TAIL_S` in `python/main.py`).
 
-## Thermal printer and buttons (optional)
+## Thermal printer and buttons
 
-This is stage 2. BirdBox can print onto 58 mm thermal paper, styled like an entry in an old
+BirdBox prints onto 58 mm thermal paper, styled like an entry in an old
 encyclopaedia. Everything here is optional: with no printer or buttons connected the
 box works as before, and every receipt can still be previewed on the
 [debug page](#debug-web-ui), at exactly the size it would print.
@@ -364,6 +472,8 @@ box works as before, and every receipt can still be previewed on the
 - **Daily summary** (button 2, `summary`, or automatically at `summary_hour`). The
   day's detections and species, the top five species, and activity over the last 24
   hours.
+- **Another BirdBox's receipts** (`card_cloud`, `summary_cloud`, `line_cloud`), with
+  the [FROM band](#another-birdboxs-birds-through-arduino-cloud).
 
 Every detection is logged to SQLite (`data/birdbox.db`) for the counts and the
 summary. Silhouettes and descriptions are fetched in the background the first time a
@@ -388,17 +498,47 @@ The model needs about 480 MB of RAM, which fits alongside BirdNET on a 2 GB UNO 
 To run without it, remove `arduino:llm` from `app.yaml` or switch off `card_llm`;
 cards then use the first sentence of Wikipedia.
 
-### Connecting it
+### The CSN-A2 printer
 
-**Mounting.** The SP-RMD9's panel cutout is 103 × 57 mm, and it needs 55 mm of depth
-behind the panel. On the prototype the printer and both buttons sit in the base of
-the box.
+The printed enclosure is built around the CSN-A2, a common 58 mm panel printer. It's on
+the MCU's serial pins: the sketch streams each receipt out of `Serial3`, a hardware
+UART on the **SCL/SDA** header pins. (D0/D1, `Serial1`, also works, but it's the
+MCU's Zephyr console, so a line of boot text prints every time the MCU resets. Pick it
+with **Printer UART** if you need to.)
 
-**Printer, on the MCU's serial pins.** The RS PRO 178-5731 is an SPRT SP-RMD9
-panel printer; its manual covers the commands and settings. The sketch streams each
-receipt out of `Serial3`, a hardware UART on the **SCL/SDA** header pins. (D0/D1,
-`Serial1`, also works, but it's the MCU's Zephyr console, so a line of boot text
-prints every time the MCU resets. Pick it with **Printer UART** if you need to.)
+The app's defaults are for the RS PRO printer, so choose the **CSN-A2** preset in the
+wizard's Printer step. It sets:
+
+| Setting | CSN-A2 | RS PRO 178-5731 |
+|---|---|---|
+| Image command | **GS v 0** | ESC K |
+| Serial speed | 9600 (check its self-test page: hold FEED while powering on) | 9600 |
+| Feed after card and summary | **51 mm** in the printed base | 22 mm |
+| Print darkness | **heat time**, chosen from a test strip | not supported |
+
+Then tune the **vertical scale** (`printer_stretch`): the CSN-A2 prints pictures
+slightly squashed top to bottom. The wizard prints a 30 mm square; enter its measured
+width and height and it sets the scale to width ÷ height (136 % on mine). It repeats
+whole dot rows, so the print stays crisp. **Print darkness** (`printer_heat`) sends
+`ESC 7` before every job; the wizard's darkness strip prints black, grey and fine
+lines at heat times 60–220 to pick from, and 0 leaves the printer's own setting.
+
+In the printed base the printer lies face down with its paper slot to the front,
+clamped into its plate, and the plate is fitted turned round so the CSN-A2's paper
+door can open. The paper comes out through a serrated slot in the cover, so receipts
+tear cleanly either way. If they come out upside down, **Flip the whole receipt**
+turns them round.
+
+The CSN-A2's mini USB port is a USB printer-class device, but the UNO Q's kernel has no
+`usblp` driver, so it doesn't appear: use the serial pins.
+
+### Other printers
+
+**RS PRO 178-5731** (an SPRT SP-RMD9, the printer in the wooden box): 58 mm paper, 384
+dots per line, a 3 KB buffer, and a 103 × 57 mm panel cutout with 55 mm of depth. It
+needs **its own 5–8.5 V, 3 A supply**, never the board's 5V pin, and its serial port is
+RS-232 or TTL depending on the model: an RS-232 one needs a MAX3232 module (the
+self-test page says which).
 
 | SP-RMD9 serial pin (5-pin / 10-pin socket) | UNO Q |
 |---|---|
@@ -406,107 +546,112 @@ prints every time the MCU resets. Pick it with **Printer UART** if you need to.)
 | TXD, data out (2 / 2), optional | **SDA** (D20, RX). Lets the app check the printer is there. |
 | CTS, busy (4 / 8), optional | A free pin such as **D4**, set as *Busy (CTS) pin* |
 | GND (5 / 5) | **GND** |
-| Power | Its own 5–8.5 V, 3 A supply, never the board's 5V pin |
 
-- **Logic levels:** the UNO Q's pins are 3.3 V. The SP-RMD9's serial port comes as
-  RS-232 (EIA, ±12 V) or TTL depending on the model. A TTL port connects directly; an
-  RS-232 one needs a MAX3232 level-shifter module, or it can damage the pins. The
-  printer's self-test page says which interface it has.
 - **Image command:** the SP-RMD9 prints images with `ESC K` (8-dot-tall bit-image
-  lines) and doesn't understand ESC/POS `GS v 0`, so **Image command** defaults to
-  `ESC K`. For other printers, try the image tests on the debug page.
-- **Speed:** the printer ships at 9600 baud, 8N1. To change it, hold **LF** while
-  powering on, release after three flashes, step through the settings with **SEL**,
-  change values with **LF**, and save with **LF** then **SEL** (see the manual). Set
-  **Serial speed** on the debug page to match. At 9600 a 37 mm card takes about 15 s
-  to send; at 115200 about a second.
-- **Busy line and pacing:** the printer has a 3 KB buffer and prints at up to
-  30 mm/s, slower on dark images. If data arrives faster than it prints, the buffer
-  overflows and the rest of the receipt prints as garbage. Two guards, which work
-  together:
-  - wire its CTS to a free pin (D4 on the prototype) and set **Busy (CTS) pin**; the
-    sketch pauses while it's busy, and the Printer card shows the line's live state
-  - **Print speed** (default 10 mm/s) limits how fast image data is sent. Slower
-    printing also comes out darker and more even. Set it to 0 to rely on the busy
-    line alone.
-- **Print quality:** a thermal head can only heat so many dots in one row, so the
-  receipts avoid long solid runs: rules are 2-dot dashes, and bars and the
-  Vocalisation Chart are drawn in a 2×2-block grey. The head also needs current for
-  dark areas. If prints are faint or
-  patchy, use a supply towards the top of the 5–8.5 V range, slow **Print speed**, or
-  raise *Printing Density* in the printer's setup menu.
-- **Feed:** after a bird card or daily summary the printer feeds **Feed after card
-  and summary** (22 mm by default) so the receipt clears the box and can be torn off.
-  Scroll lines get no feed, so the scroll stays continuous.
-- **Print direction:** the printer's factory setting is *Reverse*, which turns each
-  printed line 180°; the app pre-rotates image lines to match (**Printer set to
-  Reverse direction**). **Flip the whole receipt** then sets which way round the
-  whole receipt comes out. It's on for the prototype's mounting; switch it off if
-  your receipts come out upside down.
-- **Nothing at power-up:** the SCL/SDA UART stays silent until the app starts it,
-  so the printer prints nothing when the board boots or the app restarts.
-- **USB printers** work too: set **Connected to** to *USB on the hub*, and the app
-  finds `/dev/usb/lp0` or `/dev/ttyACM0`.
+  lines) and doesn't understand ESC/POS `GS v 0`. For other printers, try the image
+  tests in the wizard or on the debug page.
+- **Speed:** it ships at 9600 baud, 8N1. To change it, hold **LF** while powering on,
+  release after three flashes, step through the settings with **SEL**, change values
+  with **LF**, and save with **LF** then **SEL**. At 9600 a 37 mm card takes about
+  15 s to send; at 115200 about a second.
+- **Busy line and pacing:** the printer prints at up to 30 mm/s. If data arrives faster
+  than it prints, the buffer overflows and the rest of the receipt prints as garbage.
+  Wire its CTS to a free pin and set **Busy (CTS) pin**, so the sketch pauses while it's
+  busy; and **Print speed** (default 10 mm/s) limits how fast image data is sent.
+- **Print direction:** its factory setting is *Reverse*, which turns each printed line
+  180°; the app pre-rotates image lines to match (**Printer set to Reverse
+  direction**).
 
-The sketch buffers 4 KB and feeds the UART from `loop()`, so printing never stalls
-the servo or the buzzer.
+**USB printers:** set **Connected to** to *USB*. The app uses `/dev/ttyACM*` or
+`/dev/ttyUSB*` (at the **Serial speed**) or `/dev/usb/lp*`.
 
-**Printer settings on the debug page** (saved on the board, not in Arduino Cloud):
+**Print quality** on any thermal printer: a head can only heat so many dots in one row,
+so the receipts avoid long solid runs: rules are 2-dot dashes, and bars and the
+Vocalisation Chart are drawn in a 2×2-block grey. If prints are faint or patchy, slow
+**Print speed**, raise the darkness, or give the printer more current.
+
+**Nothing at power-up:** the SCL/SDA UART stays silent until the app starts it, so the
+printer prints nothing when the board boots or the app restarts. The sketch buffers
+4 KB and feeds the UART from `loop()`, so printing never stalls the servo or the
+buzzer. With no printer attached, every print is skipped with a log line, and the
+printer isn't polled.
+
+**Printer settings** (in the wizard and the debug page, saved on the board, not in
+Arduino Cloud):
 
 | Setting | Default | What it does |
 |---|---|---|
-| Connected to | MCU serial pins | Or *USB on the hub* for a USB printer. |
+| Connected to | MCU serial pins | Or *USB* for a USB printer. |
 | Printer UART | SCL/SDA | Or D0/D1, which is also the boot console. |
 | Serial speed | 9600 baud | Must match the printer. |
-| Image command | ESC K | The SP-RMD9's bit-image command. GS v 0, ESC * and DC2 * for other printers. |
-| Printer set to Reverse direction | on | Pre-rotates each image line for the printer's Reverse mode. |
+| Image command | ESC K | GS v 0 for the CSN-A2; ESC * and DC2 * for other printers. |
+| Feed after card and summary | 22 mm | So the receipt clears the box. 51 mm with the CSN-A2 preset. |
+| Vertical scale | 100 % | 70–160 %, for printers whose pictures come out squashed. |
+| Print darkness | 0 (the printer's own) | Heat time for CSN-A2 family printers. |
 | Flip the whole receipt | on | Which way round the whole receipt comes out. |
+| Printer set to Reverse direction | on | Pre-rotates each image line for the RS PRO's Reverse mode (ESC K only). |
 | Print speed | 10 mm/s | Paces image data; 0 relies on the busy line alone. |
 | Busy (CTS) pin | not used | The pin wired to the printer's CTS, and whether busy is high. |
-| Feed after card and summary | 22 mm | So the receipt clears the box. |
 | Scroll line text size | 10 px | 9–13 px. |
 | ESC * band spacing | 24 | Only for printers that use ESC *. |
 
-The Printer card also has **Printer tests**: a plain-text wiring check, and a test
-pattern in each image format, to find what an unfamiliar printer understands.
+### Buttons
 
-**Buttons.** Wire each button between a digital pin and **GND**; the sketch uses
-the internal pull-ups, and a pin with nothing connected never triggers. Both the
-pins and what each button does are settings on the debug page's **Buttons** group:
+Wire each button between a pin and **GND**; the sketch uses the internal pull-ups,
+and a pin with nothing connected never triggers. The printed base has holes for four.
+Both the pins and what each button does are settings, in the wizard's **Buttons** step
+and the debug page's **Buttons** group:
 
-| Button | Default pin | Default action | Actions |
-|---|---|---|---|
-| 1 | **D2** | Print the bird card | bird card, daily summary, scroll line, test the bird (out, song, in), play the last bird's song, nothing |
-| 2 | **D3** | Print the daily summary | same |
+| Button | Default pin | Default action |
+|---|---|---|
+| 1 | **D2** | Print the bird card |
+| 2 | **D3** | Print the daily summary |
+| 3 | not used | Print the other BirdBox's bird card |
+| 4 | not used | Print the other BirdBox's daily summary |
 
-Pins D2–D8 and D10–D13 are free (avoid the one used for the printer's busy line).
-D9 belongs to the servo, SCL/SDA to the printer, and D0/D1 to the MCU console.
-Set a button's pin to *Not used* to turn it off.
+Actions: bird card, daily summary, scroll line, the other BirdBox's card, summary or
+scroll line, test the bird (out, song, in), play the last bird's song, or nothing.
+Any free digital pin (D2–D13) or analog pin (A0–A5) works. D9 belongs to the servo
+(by default), SCL/SDA to the printer, and D0/D1 to the MCU console. A pin already in use
+is refused with the name of what has it. Set a button's pin to *Not used* to turn it
+off.
 
-The plan and the ideas tested along the way are in
-[docs/plan-v2-printer.md](docs/plan-v2-printer.md).
+A press counts when the button is let go, and only if it was held for less than
+`button_long_press_s` (2 s by default), so a long hold or a stuck button never prints.
+After a press is acted on, all the buttons rest for `button_cooldown_s` (15 s by
+default, and never less), and they're also ignored while a receipt is still going to
+the printer: pressing again and again would stack receipts up back to back, which can
+garble a print. Both are in the wizard's Buttons step and the debug page's Buttons
+group. Ignored presses are logged with the reason.
 
 ## Debug web UI
 
-<img src="docs/images/debug-ui.png" alt="The BirdBox debug page: microphone meter and recording, BirdNET candidates, settings, servo controls, birdsong tester and Cloud variables" width="480">
+<img src="docs/images/v3/debug-top.png" alt="The top of the BirdBox debug page: the setup card, the Wi-Fi card, and a card for the BirdBox being followed with its recent birds" width="560">
 
-Switch on `debug_ui` in Arduino Cloud, then open `http://<board-ip>:7000`. The page
-shows:
+Open `http://<board-ip>:7000`. It's on by default; `debug_ui` in Arduino Cloud
+switches it off. The page shows:
 
+- **Setup:** a large **Open the setup wizard** button until setup is finished, then
+  "Setup complete", or the settings that don't work together, each linked to the
+  wizard step that fixes it.
+- **Wi-Fi:** status, scan, join, save for later, forget, and the hotspot.
+- **The BirdBox being followed** (when Listening follows another one): its last bird,
+  today's count and species, its recent birds, and its receipts.
 - **Microphone:** device, ALSA volume, live RMS/peak meter with
   clipping warning, level history, and a **3-second recording** you can play back or
   download to check what the mic hears.
 - **Model:** the best five candidates from the last window
   (whether or not they cleared the threshold), the score of one watched species
   (`BIRDNET_WATCH_SPECIES`), and whether the last window was muted for birdsong.
-- **Settings:** every setting in one place — detection, location, bird box and
-  servo calibration — plus the board-only digital mic boost. Changes apply
-  immediately, are saved on the board, and are sent to Arduino Cloud for variables
-  your Thing defines. On start-up, the Cloud's value wins for those.
+- **Settings:** every setting in one place — detection, location, bird box, servo,
+  printer, listening and buttons — plus the board-only digital mic boost. Changes
+  apply immediately, are saved on the board, and are sent to Arduino Cloud for
+  variables your Thing defines. On start-up, the Cloud's value wins for those.
 - **Servo:** rail state and In / Out / Test / Stop.
 - **Printer:** preview the bird card, daily summary and scroll line exactly as they'd
-  print, with their length in mm, and print them; plus the printer's status and the
-  local LLM's last prompt and reply.
+  print, with their length in mm, and print them; the printer's status; **Printer
+  tests** (a plain-text wiring check and a test pattern in each image format); and
+  the local LLM's last prompt and reply.
 - **Demo scroll:** every N seconds, X times, a random bird pops out, plays its song
   and gets a scroll line, for filming a timelapse. **Random timing** varies each gap
   between 0.3× and 1.7× the interval. Demo birds aren't logged or sent to
@@ -515,9 +660,9 @@ shows:
   by scientific name (works even while `birdsong_enabled` is off).
 - **Cloud variables:** every variable the app registers and its current value.
 
-While `debug_ui` is off, the page and its API answer 503 and do nothing. The UI has
-no login: anyone on your network can move the servo while it's on, so switch it off
-when you're done.
+While `debug_ui` is off, the pages and their API answer 503 and do nothing. They have
+no login: anyone on your network can move the servo or change settings while they're
+on, so switch `debug_ui` off if that matters on your network.
 
 ## Tuning detection
 
@@ -573,13 +718,29 @@ birds.on_detect("Eurasian Wren", lambda d: print("wren!"))
 App.run()
 ```
 
+## Earlier versions
+
+BirdBox was built in stages, in a wooden bird box:
+
+- **Stage 1, the listening bird box** ([v1.0](https://github.com/jimbruges/birdbox/releases/tag/v1.0)):
+  BirdNET on the board, Arduino Cloud dashboards, the servo bird and the buzzer songs,
+  in a real wooden box with a ~60 mm hole cut for the bird, the original linear servo
+  assembly screwed inside, and the mic in its printed outdoor holder.
+- **Stage 2, printed field notes:** an RS PRO thermal panel printer and two buttons
+  set into the box's base ([plan](docs/plan-v2-printer.md)).
+
+The app still runs that build: choose the **RS PRO** printer preset, and wire the
+printer to its own supply as in [Other printers](#other-printers). The wooden box's
+build photos are in `docs/images/stills/`.
+
 ## Licensing
 
 This project's code is licensed under the [Mozilla Public License 2.0](LICENSE).
 The 3D print files in `hardware/` are licensed under
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). They're adapted from
 [Linear servo using SG90 9g servo](https://www.printables.com/model/1566678-linear-servo-using-sg90-9g-servo) by lingeswaran (CC BY): the servo
-assembly is a modified version, and the servo gear is the original part.
+assembly is a modified version, built into the enclosure's front panel, and the servo
+gear is the original part.
 
 The BirdNET model and labels are **not included** in this repository; the Brick
 downloads them from the
@@ -591,3 +752,6 @@ agreement with the Cornell Lab of Ornithology.
 
 Model: Kahl, S., Wood, C.M., Eibl, M., Klinck, H. *BirdNET: A deep learning solution
 for avian diversity monitoring.* Ecological Informatics 61 (2021).
+
+Place names from [OpenStreetMap](https://www.openstreetmap.org/copyright) (© OpenStreetMap
+contributors, ODbL), through Nominatim.
