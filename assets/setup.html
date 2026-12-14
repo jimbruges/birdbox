@@ -732,14 +732,15 @@
           h("li", {}, "If it hums but doesn't turn, the rack may be catching: clear any support material.")), true) },
       ]));
     const s3 = h("div", { class: "substep" }, h("h3", {}, h("span", { class: "n" }, "3"), "Travel time"),
-      h("p", { class: "lead" }, "How long the servo drives from one end of the rail to the other at full speed. Start at the default, then adjust until the bird reaches the end each way without straining against it for long."),
+      h("p", { class: "lead" }, "How long the servo drives from one end of the rail to the other at full speed. Start at the default, then adjust until the bird reaches the end each way without straining against it for long. A servo often runs faster one way, so going in has its own time: leave it at 0 to use the same as going out."),
       control("servo_speed"),
       control("travel_ms", { max: 1500 }),
+      control("travel_in_ms", { max: 1500 }),
       control("home_overrun", { max: 200 }),
       h("div", { class: "row" }, btn("Out", () => servo("out"), true), btn("In", () => servo("in"))),
       tip(h("ul", {},
-        h("li", {}, "Stops short of the end: increase the travel time."),
-        h("li", {}, "Hits the end and keeps buzzing: decrease it, or reduce the overrun."),
+        h("li", {}, "Stops short of the end: increase the travel time for that direction (out, or in)."),
+        h("li", {}, "Hits the end and keeps buzzing or grinding: decrease that direction's time, or reduce the overrun. If only going in does it, lower the time for going in."),
         h("li", {}, "Too fast or noisy: lower the speed. Travel time is scaled with speed automatically."))));
     const s4 = h("div", { class: "substep" }, h("h3", {}, h("span", { class: "n" }, "4"), "Holding out"),
       control("hold_ms", { max: 10000 }),
@@ -997,7 +998,7 @@
         h("tr", {}, h("td", {}, "Listening"), h("td", {}, fmtValue("listen_mode", val("listen_mode")) +
           (val("listen_mode") !== "mic" ? ` (following ${(status.source && status.source.thing_name) || val("source_thing_id") || "nobody yet"})` : ""))),
         h("tr", {}, h("td", {}, "Buzzer"), h("td", {}, wizard.buzzer_found ? "Found" : "Not found")),
-        h("tr", {}, h("td", {}, "Servo"), h("td", {}, `${pinName(val("servo_pin"))}, ${val("travel_ms")} ms travel at ${val("servo_speed")}%${val("servo_reverse") ? ", reversed" : ""}`)),
+        h("tr", {}, h("td", {}, "Servo"), h("td", {}, `${pinName(val("servo_pin"))}, ${val("travel_ms")} ms travel out${val("travel_in_ms") ? `, ${val("travel_in_ms")} ms in` : ""} at ${val("servo_speed")}%${val("servo_reverse") ? ", reversed" : ""}`)),
         h("tr", {}, h("td", {}, "Buttons"), h("td", {}, [1, 2, 3, 4].map((n) => val(`button${n}_pin`) >= 0
           ? `${n}: ${pinName(val(`button${n}_pin`))} → ${fmtValue(`button${n}_action`, val(`button${n}_action`))}` : `${n}: not used`).join("; ")
           + `. Rest ${val("button_cooldown_s")} s after a press; hold ${val("button_long_press_s")} s to switch the song (1, 3) or the bird (2, 4) on/off`)),
