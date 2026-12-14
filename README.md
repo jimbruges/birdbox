@@ -353,7 +353,7 @@ stays off until you enter real coordinates.
 - **Both:** the microphone for this unit's own birds, and the other unit's birds
   logged separately, with their own cards and daily summary on the optional buttons
   3 and 4. They sing with `cloud_birdsong_enabled` and move the bird with
-  `cloud_servo_enabled` (hold button 3 or 4 to switch them). They aren't
+  `cloud_servo_enabled` (by default, hold button 3 or 4 to switch them). They aren't
   counted in this unit's Cloud variables, and the daily summary prints this unit's
   register and then the other's.
 
@@ -643,19 +643,23 @@ the bird on or off instead, as soon as the time is up (no need to let go). The b
   without leaving the box for off. It only does this when it's in and at rest, so it
   never gets in the way of a detection.
 
-The change is saved and sent to the Cloud dashboard like any other setting. Buttons 1 and 2 are for this BirdBox's birds and 3
-and 4 for the other BirdBox's, with the left button of each pair for the song and the
-right one for the bird:
+The change is saved and sent to the Cloud dashboard like any other setting. What a
+held button switches is its own setting (`button1_hold_action` to `button4_hold_action`,
+set on the debug page or in the wizard's Buttons step, next to what a press does). By
+default buttons 1 and 2 are for this BirdBox's birds and 3 and 4 for the other BirdBox's,
+with the left button of each pair for the song and the right one for the bird:
 
-| Hold | Switches | Setting |
-|---|---|---|
-| Button 1 (left) | This BirdBox's birdsong | `birdsong_enabled` |
-| Button 2 (right) | This BirdBox's bird moving | `servo_enabled` |
-| Button 3 (left) | The other BirdBox's birdsong (Both mode) | `cloud_birdsong_enabled` |
-| Button 4 (right) | The other BirdBox's bird moving (Both mode) | `cloud_servo_enabled` |
+| Hold | Default | Switches | Setting it flips |
+|---|---|---|---|
+| Button 1 (left) | `birdsong` | This BirdBox's birdsong | `birdsong_enabled` |
+| Button 2 (right) | `servo` | This BirdBox's bird moving | `servo_enabled` |
+| Button 3 (left) | `birdsong_cloud` | The other BirdBox's birdsong (Both mode) | `cloud_birdsong_enabled` |
+| Button 4 (right) | `servo_cloud` | The other BirdBox's bird moving (Both mode) | `cloud_servo_enabled` |
 
-In *Another BirdBox* mode its birds are this unit's own, so buttons 3 and 4 switch the
-same as 1 and 2. Holds don't wait for the buttons' rest or for the printer.
+Any button can be set to any of those four, or to `none` (a hold does nothing).
+
+In *Another BirdBox* mode its birds are this unit's own, so a `_cloud` hold switches the
+same as the matching this-BirdBox one. Holds don't wait for the buttons' rest or for the printer.
 
 **No internet.** Buttons 3 and 4 are about the other BirdBox, whose birds only arrive
 over the internet. The app checks every 15 s that it can reach Arduino Cloud; when it
