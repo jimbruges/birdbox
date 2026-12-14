@@ -320,6 +320,11 @@ def apply_travel_ms(value: int) -> None:
     logger.info(f"Stop-to-stop travel set to {value} ms at full speed")
 
 
+def apply_travel_in_ms(value: int) -> None:
+    Bridge.call("servo_set_travel_in", value)
+    logger.info("Travel going in set to " + (f"{value} ms at full speed" if value else "the same as going out"))
+
+
 def apply_hold_ms(value: int) -> None:
     Bridge.call("servo_set_hold", value)
     logger.info(f"Bird stays out for {value} ms")
@@ -505,7 +510,8 @@ SETTINGS = {
     "servo_pin": (int, 9, 2, 13, None, apply_servo_pin, "Servo", "Signal pin", "", False),
     "servo_reverse": (bool, False, None, None, None, apply_servo_reverse, "Servo", "Reverse direction (bird goes in when it should come out)", "", False),
     "servo_speed": (int, 40, 10, 100, 1, apply_servo_speed, "Servo", "Speed", "%", True),
-    "travel_ms": (int, 320, 50, 3000, 10, apply_travel_ms, "Servo", "Travel (at 100%)", "ms", True),
+    "travel_ms": (int, 320, 50, 3000, 10, apply_travel_ms, "Servo", "Travel out (at 100%)", "ms", True),
+    "travel_in_ms": (int, 0, 0, 3000, 10, apply_travel_in_ms, "Servo", "Travel in (at 100%), 0 = same as out", "ms", False),
     "home_overrun": (int, 30, 0, 1000, 5, apply_home_overrun, "Servo", "Overrun into stop", "ms", True),
     "hold_ms": (int, 500, 0, 30000, 100, apply_hold_ms, "Servo", "Hold out", "ms", True),
     "printer_enabled": (bool, True, None, None, None, apply_logged("Printing"), "Printer", "Printing on", "", True),
@@ -537,20 +543,27 @@ SETTINGS = {
     "printer_device": (str, "auto", None, None, None, apply_printer_device, "Printer", "USB device", "", False),
     "button1_pin": (int, 2, -1, 21, None, apply_button_pin(1), "Buttons", "Button 1 pin", "", False),
     "button1_action": (str, "card", None, None, None, apply_logged("Button 1 action"), "Buttons", "Button 1 does", "", False),
+    "button1_hold_action": (str, "birdsong", None, None, None, apply_logged("Button 1 hold action"), "Buttons", "Button 1 held does", "", False),
     "button2_pin": (int, 3, -1, 21, None, apply_button_pin(2), "Buttons", "Button 2 pin", "", False),
     "button2_action": (str, "summary", None, None, None, apply_logged("Button 2 action"), "Buttons", "Button 2 does", "", False),
+    "button2_hold_action": (str, "servo", None, None, None, apply_logged("Button 2 hold action"), "Buttons", "Button 2 held does", "", False),
     "button3_pin": (int, -1, -1, 21, None, apply_button_pin(3), "Buttons", "Button 3 pin", "", False),
     "button3_action": (str, "card_cloud", None, None, None, apply_logged("Button 3 action"), "Buttons", "Button 3 does", "", False),
+    "button3_hold_action": (str, "birdsong_cloud", None, None, None, apply_logged("Button 3 hold action"), "Buttons", "Button 3 held does", "", False),
     "button4_pin": (int, -1, -1, 21, None, apply_button_pin(4), "Buttons", "Button 4 pin", "", False),
     "button4_action": (str, "summary_cloud", None, None, None, apply_logged("Button 4 action"), "Buttons", "Button 4 does", "", False),
+    "button4_hold_action": (str, "servo_cloud", None, None, None, apply_logged("Button 4 hold action"), "Buttons", "Button 4 held does", "", False),
     "button_cooldown_s": (int, 15, 15, 300, 1, apply_logged("Button rest after a press"), "Buttons", "Buttons rest after a press", "s", False),
     "button_long_press_s": (float, 2.0, 0.5, 10.0, 0.5, apply_button_long_press, "Buttons", "Hold this long to switch song or bird on/off (doesn't print)", "s", False),
     "debug_ui": (bool, True, None, None, None, apply_debug_ui, "Debug", "Debug UI", "", True),
 }
-SKETCH_SETTINGS = ("servo_pin", "servo_reverse", "servo_speed", "travel_ms", "home_overrun", "hold_ms", "hold_for_song",
+SKETCH_SETTINGS = ("servo_pin", "servo_reverse", "servo_speed", "travel_ms", "travel_in_ms", "home_overrun", "hold_ms", "hold_for_song",
                    "button1_pin", "button2_pin", "button3_pin", "button4_pin", "printer_uart", "printer_baud", "printer_busy_pin",
                    "printer_speed", "button_long_press_s")
 
+# What holding a button can switch on or off, and the setting each one flips.
+HOLD_TOGGLES = {"birdsong": "birdsong_enabled", "servo": "servo_enabled",
+                "birdsong_cloud": "cloud_birdsong_enabled", "servo_cloud": "cloud_servo_enabled"}
 BUTTON_ACTIONS = ("card", "summary", "line", "card_cloud", "summary_cloud", "line_cloud", "test", "song", "none")
 # Settings shown as a drop-down: the allowed values, with labels for the debug page.
 CHOICES = {
@@ -573,6 +586,11 @@ CHOICES = {
                              "line_cloud": "Print the other BirdBox's scroll line",
                              "test": "Test the bird (out, song, in)",
                              "song": "Play the last bird's song", "none": "Nothing"} for n in (1, 2, 3, 4)},
+    **{f"button{n}_hold_action": {"birdsong": "Switch this BirdBox's birdsong on/off",
+                                  "servo": "Switch this BirdBox's bird moving on/off",
+                                  "birdsong_cloud": "Switch the other BirdBox's birdsong on/off",
+                                  "servo_cloud": "Switch the other BirdBox's bird moving on/off",
+                                  "none": "Nothing"} for n in (1, 2, 3, 4)},
     # Buttons can go on any free digital pin or on A0-A5 (handy for routing wires).
     **{f"button{n}_pin": {"-1": "Not used", **{str(d): pin_name(d) for d in SCAN_PINS}}
        for n in (1, 2, 3, 4)},
@@ -1534,12 +1552,11 @@ PRINTER_CHECK_S = 30
 _buttons_ready_at = 0.0
 
 # Holding a button for button_long_press_s switches something on or off instead of
-# printing. Buttons 1 and 2 are this BirdBox's pair, 3 and 4 the other BirdBox's
-# (as their default print actions are): the left one of each pair (1, 3) switches
-# the birdsong, the right one (2, 4) the servo. In "cloud" mode the other BirdBox's
-# birds are this unit's own, so both pairs switch the same thing.
-BUTTON_TOGGLES = {1: "birdsong_enabled", 2: "servo_enabled",
-                  3: "cloud_birdsong_enabled", 4: "cloud_servo_enabled"}
+# printing: what, is that button's "held does" setting (HOLD_TOGGLES). By default
+# buttons 1 and 2 are this BirdBox's pair, 3 and 4 the other BirdBox's: the left one
+# of each pair (1, 3) switches the birdsong, the right one (2, 4) the servo. In
+# "cloud" mode the other BirdBox's birds are this unit's own, so both pairs switch
+# the same thing.
 
 # Shows a switch, so it can be told apart without the debug page.
 # Birdsong: a rising C major arpeggio for on, a falling C minor one for off.
@@ -1605,10 +1622,14 @@ def _sound(song: list[tuple[int, int, int]]) -> None:
 
 
 def toggle_from_button(n: int) -> None:
-    offline = _cloud_button_offline(n)
+    action = settings[f"button{n}_hold_action"]
+    name = HOLD_TOGGLES.get(action)
+    if name is None:
+        logger.info(f"Button {n} held: {action}")
+        return
+    offline = name.startswith("cloud_") and _internet is False
     if offline:
         logger.info(f"Button {n} held with no internet: the other BirdBox's birds can't arrive")
-    name = BUTTON_TOGGLES[n]
     if settings["listen_mode"] == "cloud" and name.startswith("cloud_"):
         name = name.removeprefix("cloud_")
     value = change_setting(name, not settings[name], publish=True)

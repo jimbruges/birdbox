@@ -304,7 +304,8 @@ to the board over plain HTTP, so enter it on your own network.
 | `birdsong_enabled` | Boolean | | `true` | Plays a simulated song for each detected species on the Modulino Buzzer. |
 | `hold_for_song` | Boolean | | `true` | Keeps the bird out until its song has finished, plus 0.3 s. |
 | `travel_ms` | Integer Number | `50`–`3000` | `320` | Stop-to-stop travel time, expressed at 100% speed. The main calibration value. |
-| `servo_speed` | Integer Number | `10`–`100` | `40` | Percent of full speed. A move takes `travel_ms × 100 / servo_speed + home_overrun`. |
+| `travel_in_ms` | Integer Number | `0`, `50`–`3000` | `0` | Travel time for the move *in*, at 100% speed. `0` means the same as `travel_ms`. Set it if the servo runs faster one way and grinds on the stop. Not a Cloud variable: set it from the debug page. |
+| `servo_speed` | Integer Number | `10`–`100` | `40` | Percent of full speed. A move takes `travel_ms × 100 / servo_speed + home_overrun` (`travel_in_ms` for the move in, when set). |
 | `home_overrun` | Integer Number | `0`–`1000` | `30` | Extra drive time into each stop, so the rail always seats. |
 | `hold_ms` | Integer Number | `0`–`30000` | `500` | How long the bird stays out. With `hold_for_song` on, this is the minimum. |
 | `servo_command` | Character String | `in` `out` `test` `stop` `song` `card` `summary` `line` `card_cloud` `summary_cloud` `line_cloud` | `""` | Test and print commands from a **Messenger** widget. Cleared by the app after each command. |
@@ -352,7 +353,7 @@ stays off until you enter real coordinates.
 - **Both:** the microphone for this unit's own birds, and the other unit's birds
   logged separately, with their own cards and daily summary on the optional buttons
   3 and 4. They sing with `cloud_birdsong_enabled` and move the bird with
-  `cloud_servo_enabled` (hold button 3 or 4 to switch them). They aren't
+  `cloud_servo_enabled` (by default, hold button 3 or 4 to switch them). They aren't
   counted in this unit's Cloud variables, and the daily summary prints this unit's
   register and then the other's.
 
@@ -404,8 +405,10 @@ Servo card or the dashboard's Messenger widget (`servo_command`):
 | `card_cloud`, `summary_cloud`, `line_cloud` | The same receipts for the BirdBox this one follows. |
 
 1. Set `servo_speed` to how fast you want the bird to move.
-2. Send `out`, then `in`. If the bird stops short of a stop, raise `travel_ms`. If
-   the servo keeps grinding against the stop, lower `travel_ms` or `home_overrun`.
+2. Send `out`, then `in`. If the bird stops short of a stop, raise `travel_ms` (out) or
+   `travel_in_ms` (in). If the servo keeps grinding against the stop, lower that
+   direction's travel or `home_overrun`. A servo often runs faster one way, so the two
+   directions may need different times.
 3. Send `test` and adjust `hold_ms` for how long the bird stays visible.
 
 An FS90R is not linear in speed, so recheck after changing `servo_speed`.
@@ -640,19 +643,23 @@ the bird on or off instead, as soon as the time is up (no need to let go). The b
   without leaving the box for off. It only does this when it's in and at rest, so it
   never gets in the way of a detection.
 
-The change is saved and sent to the Cloud dashboard like any other setting. Buttons 1 and 2 are for this BirdBox's birds and 3
-and 4 for the other BirdBox's, with the left button of each pair for the song and the
-right one for the bird:
+The change is saved and sent to the Cloud dashboard like any other setting. What a
+held button switches is its own setting (`button1_hold_action` to `button4_hold_action`,
+set on the debug page or in the wizard's Buttons step, next to what a press does). By
+default buttons 1 and 2 are for this BirdBox's birds and 3 and 4 for the other BirdBox's,
+with the left button of each pair for the song and the right one for the bird:
 
-| Hold | Switches | Setting |
-|---|---|---|
-| Button 1 (left) | This BirdBox's birdsong | `birdsong_enabled` |
-| Button 2 (right) | This BirdBox's bird moving | `servo_enabled` |
-| Button 3 (left) | The other BirdBox's birdsong (Both mode) | `cloud_birdsong_enabled` |
-| Button 4 (right) | The other BirdBox's bird moving (Both mode) | `cloud_servo_enabled` |
+| Hold | Default | Switches | Setting it flips |
+|---|---|---|---|
+| Button 1 (left) | `birdsong` | This BirdBox's birdsong | `birdsong_enabled` |
+| Button 2 (right) | `servo` | This BirdBox's bird moving | `servo_enabled` |
+| Button 3 (left) | `birdsong_cloud` | The other BirdBox's birdsong (Both mode) | `cloud_birdsong_enabled` |
+| Button 4 (right) | `servo_cloud` | The other BirdBox's bird moving (Both mode) | `cloud_servo_enabled` |
 
-In *Another BirdBox* mode its birds are this unit's own, so buttons 3 and 4 switch the
-same as 1 and 2. Holds don't wait for the buttons' rest or for the printer.
+Any button can be set to any of those four, or to `none` (a hold does nothing).
+
+In *Another BirdBox* mode its birds are this unit's own, so a `_cloud` hold switches the
+same as the matching this-BirdBox one. Holds don't wait for the buttons' rest or for the printer.
 
 **No internet.** Buttons 3 and 4 are about the other BirdBox, whose birds only arrive
 over the internet. The app checks every 15 s that it can reach Arduino Cloud; when it
