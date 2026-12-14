@@ -37,12 +37,18 @@ int outSign = -1;
 const int BUTTON_COUNT = 4;
 int buttonPins[BUTTON_COUNT] = {2, 3, -1, -1};  // -1 = not used
 const unsigned long DEBOUNCE_MS = 30;
-// A press counts when the button is let go, and only if it was held for less than
-// this: a long hold (or a button stuck down) never prints. Holding it this long
-// instead latches a hold, once, while the button is still down (the app uses it to
-// switch the song or the bird on and off). The app sets it from button_long_press_s
-// with button_set_long_press().
+// A press counts when the button is let go, and only if it was a quick tap: held for
+// less than TAP_MAX_MS (and less than the long-press time). Anything held longer
+// and let go before the long-press time is an abandoned hold and does nothing, so a
+// hold that doesn't quite make it never prints. Holding it longPressMs instead
+// latches a hold, once, while the button is still down (the app uses it to switch
+// the song or the bird on and off). The app sets it from button_long_press_s with
+// button_set_long_press().
 unsigned long longPressMs = 2000;
+const unsigned long TAP_MAX_MS = 700;
+// After a hold, contact bounce or the bird's own movement can briefly open and close
+// the button. Pushes this soon after a hold's release belong to the hold.
+const unsigned long HOLD_RELEASE_QUIET_MS = 400;
 
 // Optional thermal printer on a hardware UART (3.3 V logic: an RS-232 printer
 // needs a MAX3232-style level shifter in between):
@@ -77,7 +83,8 @@ Mode mode = IDLE;
 RailState rail = RAIL_UNKNOWN;
 
 int speedPct = 40;
-long travelMs = 320;     // stop-to-stop time at full speed
+long travelMs = 320;     // stop-to-stop time at full speed, going out
+long travelInMs = 0;     // the same going in; 0 = as travelMs (the two directions can run at different speeds)
 long overrunMs = 30;     // extra drive into the stop, so it always seats
 long holdMs = 500;       // how long the bird stays out (the minimum, with holdForSong)
 
@@ -109,11 +116,16 @@ void applyDrive(int dir) {
     servo.writeMicroseconds(NEUTRAL_US + outSign * dir * offset);
 }
 
+// Stop-to-stop time at full speed for one direction (-1 in, +1 out).
+long travelFor(int dir) {
+    return (dir < 0 && travelInMs > 0) ? travelInMs : travelMs;
+}
+
 // Drive towards one stop for the scaled travel time plus the overrun.
 void startMove(int dir) {
     mode = MOVING;
     rail = RAIL_MOVING;
-    moveEndsAt = millis() + (unsigned long)(travelMs * 100 / speedPct) + overrunMs;
+    moveEndsAt = millis() + (unsigned long)(travelFor(dir) * 100 / speedPct) + overrunMs;
     applyDrive(dir);
 }
 
@@ -133,8 +145,8 @@ int gestureLength = 0;
 int gestureIndex = 0;
 unsigned long gestureStepEndsAt = 0;
 
-unsigned long fullMoveMs() {
-    return (unsigned long)(travelMs * 100 / speedPct) + overrunMs;
+unsigned long fullMoveMs(int dir) {
+    return (unsigned long)(travelFor(dir) * 100 / speedPct) + overrunMs;
 }
 
 void startGestureStep(unsigned long now) {
@@ -265,17 +277,20 @@ int servo_gesture(int on) {
     if (mode != IDLE || rail != RAIL_IN) {
         return 0;
     }
-    unsigned long full = fullMoveMs();
+    unsigned long fullOut = fullMoveMs(+1);
+    unsigned long fullIn = fullMoveMs(-1);
     unsigned long nudge = max(40UL, (unsigned long)(travelMs * 100 / speedPct) / 4);
+    // The same distance back takes as long as the in direction needs, not the out one.
+    unsigned long nudgeIn = nudge * travelFor(-1) / travelMs;
     gestureLength = 0;
     if (on) {
-        gesture[gestureLength++] = {+1, full};
+        gesture[gestureLength++] = {+1, fullOut};
         gesture[gestureLength++] = {0, 250};
-        gesture[gestureLength++] = {-1, full};
+        gesture[gestureLength++] = {-1, fullIn};
     } else {
         for (int i = 0; i < 2; i++) {
             gesture[gestureLength++] = {+1, nudge};
-            gesture[gestureLength++] = {-1, nudge + overrunMs + 20};
+            gesture[gestureLength++] = {-1, nudgeIn + overrunMs + 20};
         }
         gesture[gestureLength - 1].ms += 60;  // seat it firmly at the end
     }
@@ -289,6 +304,7 @@ int servo_gesture(int on) {
 
 void servo_set_speed(int pct) { speedPct = constrain(pct, 10, 100); }
 void servo_set_travel(int ms) { travelMs = constrain(ms, 50, 3000); }
+void servo_set_travel_in(int ms) { travelInMs = ms <= 0 ? 0 : constrain(ms, 50, 3000); }
 void servo_set_hold(int ms) { holdMs = constrain(ms, 0, 30000); }
 void servo_set_overrun(int ms) { overrunMs = constrain(ms, 0, 1000); }
 void servo_set_hold_for_song(int on) { holdForSong = on != 0; }
@@ -393,6 +409,8 @@ bool buttonDown[BUTTON_COUNT];
 unsigned long buttonChangedAt[BUTTON_COUNT];
 unsigned long buttonPressedAt[BUTTON_COUNT];
 bool buttonHeld[BUTTON_COUNT];  // this hold has already been latched
+bool buttonQuiet[BUTTON_COUNT];                // a hold was just let go: pushes before buttonQuietUntil continue it
+unsigned long buttonQuietUntil[BUTTON_COUNT];
 int buttonPresses = 0;  // bit n set: button n+1 pressed since the last poll
 int buttonHolds = 0;    // bit n set: button n+1 held for longPressMs since the last poll
 
@@ -407,6 +425,7 @@ void button_set_pin(int index, int pin) {
     buttonPins[index - 1] = pin;
     buttonDown[index - 1] = false;
     buttonHeld[index - 1] = false;
+    buttonQuiet[index - 1] = false;
     if (pin >= 0) {
         pinMode(pin, INPUT_PULLUP);
     }
@@ -423,8 +442,13 @@ void updateButtons(unsigned long now) {
             buttonChangedAt[i] = now;
             if (down) {
                 buttonPressedAt[i] = now;
-                buttonHeld[i] = false;
-            } else if (now - buttonPressedAt[i] < longPressMs) {
+                // A push right after a hold let go is the same hold (bounce), not a new tap.
+                buttonHeld[i] = buttonQuiet[i] && (long)(now - buttonQuietUntil[i]) < 0;
+                buttonQuiet[i] = false;
+            } else if (buttonHeld[i]) {
+                buttonQuiet[i] = true;
+                buttonQuietUntil[i] = now + HOLD_RELEASE_QUIET_MS;
+            } else if (now - buttonPressedAt[i] < min(longPressMs, TAP_MAX_MS)) {
                 buttonPresses |= 1 << i;
             }
         }
@@ -632,6 +656,7 @@ void setup() {
     Bridge.provide_safe("servo_present", servo_present);
     Bridge.provide_safe("servo_set_speed", servo_set_speed);
     Bridge.provide_safe("servo_set_travel", servo_set_travel);
+    Bridge.provide_safe("servo_set_travel_in", servo_set_travel_in);
     Bridge.provide_safe("servo_set_hold", servo_set_hold);
     Bridge.provide_safe("servo_set_overrun", servo_set_overrun);
     Bridge.provide_safe("servo_set_hold_for_song", servo_set_hold_for_song);

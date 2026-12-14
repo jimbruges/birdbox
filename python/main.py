@@ -320,6 +320,11 @@ def apply_travel_ms(value: int) -> None:
     logger.info(f"Stop-to-stop travel set to {value} ms at full speed")
 
 
+def apply_travel_in_ms(value: int) -> None:
+    Bridge.call("servo_set_travel_in", value)
+    logger.info("Travel going in set to " + (f"{value} ms at full speed" if value else "the same as going out"))
+
+
 def apply_hold_ms(value: int) -> None:
     Bridge.call("servo_set_hold", value)
     logger.info(f"Bird stays out for {value} ms")
@@ -505,7 +510,8 @@ SETTINGS = {
     "servo_pin": (int, 9, 2, 13, None, apply_servo_pin, "Servo", "Signal pin", "", False),
     "servo_reverse": (bool, False, None, None, None, apply_servo_reverse, "Servo", "Reverse direction (bird goes in when it should come out)", "", False),
     "servo_speed": (int, 40, 10, 100, 1, apply_servo_speed, "Servo", "Speed", "%", True),
-    "travel_ms": (int, 320, 50, 3000, 10, apply_travel_ms, "Servo", "Travel (at 100%)", "ms", True),
+    "travel_ms": (int, 320, 50, 3000, 10, apply_travel_ms, "Servo", "Travel out (at 100%)", "ms", True),
+    "travel_in_ms": (int, 0, 0, 3000, 10, apply_travel_in_ms, "Servo", "Travel in (at 100%), 0 = same as out", "ms", False),
     "home_overrun": (int, 30, 0, 1000, 5, apply_home_overrun, "Servo", "Overrun into stop", "ms", True),
     "hold_ms": (int, 500, 0, 30000, 100, apply_hold_ms, "Servo", "Hold out", "ms", True),
     "printer_enabled": (bool, True, None, None, None, apply_logged("Printing"), "Printer", "Printing on", "", True),
@@ -547,7 +553,7 @@ SETTINGS = {
     "button_long_press_s": (float, 2.0, 0.5, 10.0, 0.5, apply_button_long_press, "Buttons", "Hold this long to switch song or bird on/off (doesn't print)", "s", False),
     "debug_ui": (bool, True, None, None, None, apply_debug_ui, "Debug", "Debug UI", "", True),
 }
-SKETCH_SETTINGS = ("servo_pin", "servo_reverse", "servo_speed", "travel_ms", "home_overrun", "hold_ms", "hold_for_song",
+SKETCH_SETTINGS = ("servo_pin", "servo_reverse", "servo_speed", "travel_ms", "travel_in_ms", "home_overrun", "hold_ms", "hold_for_song",
                    "button1_pin", "button2_pin", "button3_pin", "button4_pin", "printer_uart", "printer_baud", "printer_busy_pin",
                    "printer_speed", "button_long_press_s")
 
