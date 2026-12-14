@@ -202,15 +202,27 @@ Install the Wi-Fi helper once, on the board:
 cd ~/ArduinoApps/birdbox && sudo sh tools/wifi/install.sh
 ```
 
-Then, whenever the box can't find a saved Wi-Fi network for a couple of minutes (a
-new house, a changed password), it starts an open hotspot called
-**BirdBox-Setup**, the same name on every box, so one "join Wi-Fi" QR code
+It runs an open hotspot called **BirdBox-Setup**, the same name on every box, so one "join Wi-Fi" QR code
 (`WIFI:T:nopass;S:BirdBox-Setup;;`) works for all of them. The back plate has that
 code printed into it ([how to colour it](hardware/README.md#back-plate-qr-code)).
-Join it from a phone: a sign-in page opens on the BirdBox debug page, where the
+
+- **Dual mode** (the UNO Q's WCN3990 chip): the hotspot stays up **all the time**, on
+  2.4 GHz channel 6 on a second Wi-Fi interface, `ap0`, beside the box's own Wi-Fi,
+  so the QR code always works. The box's Wi-Fi can be on 2.4 or 5 GHz: the radio
+  takes turns between the two channels. Joining a network keeps the hotspot up (a
+  phone on it keeps the page); if that fails for a reason other than the password,
+  the box tries once more with the hotspot down, so a 2.4 GHz network on another
+  channel can always be joined. `ap0` is made at every boot by `birdbox-ap0.service`
+  ([`tools/wifi/wifi_iface.py`](tools/wifi/wifi_iface.py), from the
+  [INTERCOM](https://github.com/jimbruges/intercom) project; nothing to install).
+- **Single mode** (a chip that can't run both): the hotspot starts whenever the box
+  can't find a saved Wi-Fi network for a couple of minutes (a new house, a changed
+  password), and takes the box off Wi-Fi while it's up.
+
+The installer says which mode the board is in. Join the hotspot from a phone: a sign-in page opens on the BirdBox debug page, where the
 **Wi-Fi** card lists the networks around and joins one with its password. With a
-printer, the box also prints a slip saying what to join. When the hotspot isn't used
-for 5 minutes, the box tries its saved networks again, so a router that was off comes
+printer, the box also prints a slip saying what to join. In single mode, when the
+hotspot isn't used for 5 minutes, the box tries its saved networks again, so a router that was off comes
 back by itself.
 
 The debug page's Wi-Fi card (and the wizard's Wi-Fi step) also work on your normal
@@ -339,7 +351,8 @@ stays off until you enter real coordinates.
   prints the card for each bird the other unit hears. Put it anywhere with Wi-Fi.
 - **Both:** the microphone for this unit's own birds, and the other unit's birds
   logged separately, with their own cards and daily summary on the optional buttons
-  3 and 4. They sing and move the bird only with `cloud_birds_act` on. They aren't
+  3 and 4. They sing with `cloud_birdsong_enabled` and move the bird with
+  `cloud_servo_enabled` (hold button 3 or 4 to switch them). They aren't
   counted in this unit's Cloud variables, and the daily summary prints this unit's
   register and then the other's.
 
@@ -618,6 +631,34 @@ off.
 
 A press counts when the button is let go, and only if it was held for less than
 `button_long_press_s` (2 s by default), so a long hold or a stuck button never prints.
+
+**Hold to switch.** Holding a button for `button_long_press_s` switches the song or
+the bird on or off instead, as soon as the time is up (no need to let go). The box shows which way it went:
+
+- **Song:** a rising C major arpeggio for on, a falling C minor one for off.
+- **Bird:** it peeks out of the hole and straight back for on, and twitches twice
+  without leaving the box for off. It only does this when it's in and at rest, so it
+  never gets in the way of a detection.
+
+The change is saved and sent to the Cloud dashboard like any other setting. Buttons 1 and 2 are for this BirdBox's birds and 3
+and 4 for the other BirdBox's, with the left button of each pair for the song and the
+right one for the bird:
+
+| Hold | Switches | Setting |
+|---|---|---|
+| Button 1 (left) | This BirdBox's birdsong | `birdsong_enabled` |
+| Button 2 (right) | This BirdBox's bird moving | `servo_enabled` |
+| Button 3 (left) | The other BirdBox's birdsong (Both mode) | `cloud_birdsong_enabled` |
+| Button 4 (right) | The other BirdBox's bird moving (Both mode) | `cloud_servo_enabled` |
+
+In *Another BirdBox* mode its birds are this unit's own, so buttons 3 and 4 switch the
+same as 1 and 2. Holds don't wait for the buttons' rest or for the printer.
+
+**No internet.** Buttons 3 and 4 are about the other BirdBox, whose birds only arrive
+over the internet. The app checks every 15 s that it can reach Arduino Cloud; when it
+can't, pressing or holding button 3 or 4 sounds two low buzzes first. The button
+still does its job, from the birds received before.
+
 After a press is acted on, all the buttons rest for `button_cooldown_s` (15 s by
 default, and never less), and they're also ignored while a receipt is still going to
 the printer: pressing again and again would stack receipts up back to back, which can

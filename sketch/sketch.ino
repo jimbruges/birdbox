@@ -38,8 +38,10 @@ const int BUTTON_COUNT = 4;
 int buttonPins[BUTTON_COUNT] = {2, 3, -1, -1};  // -1 = not used
 const unsigned long DEBOUNCE_MS = 30;
 // A press counts when the button is let go, and only if it was held for less than
-// this: a long hold (or a button stuck down) never prints. The app sets it from
-// button_long_press_s with button_set_long_press().
+// this: a long hold (or a button stuck down) never prints. Holding it this long
+// instead latches a hold, once, while the button is still down (the app uses it to
+// switch the song or the bird on and off). The app sets it from button_long_press_s
+// with button_set_long_press().
 unsigned long longPressMs = 2000;
 
 // Optional thermal printer on a hardware UART (3.3 V logic: an RS-232 printer
@@ -68,7 +70,7 @@ const float PRINT_BURST = 256;  // bytes that may go out at once
 // --- Rail ------------------------------------------------------------------
 
 enum RailState { RAIL_UNKNOWN = 0, RAIL_IN = 1, RAIL_OUT = 2, RAIL_MOVING = 3 };
-enum Mode { IDLE, MOVING, PRESENT_HOLD };
+enum Mode { IDLE, MOVING, PRESENT_HOLD, GESTURE };
 
 Servo servo;
 Mode mode = IDLE;
@@ -113,6 +115,45 @@ void startMove(int dir) {
     rail = RAIL_MOVING;
     moveEndsAt = millis() + (unsigned long)(travelMs * 100 / speedPct) + overrunMs;
     applyDrive(dir);
+}
+
+// --- Gestures --------------------------------------------------------------
+// Short moves that show the bird has been switched on or off from a button: a
+// peek out of the hole and back for on, two small twitches that stay inside the
+// box for off. Each is a list of timed drives that ends seated against the inner
+// stop. Only started from rest with the bird in, so it never fights a detection.
+
+const int MAX_GESTURE_STEPS = 6;
+struct GestureStep {
+    int dir;           // -1 in, 0 pause, +1 out
+    unsigned long ms;
+};
+GestureStep gesture[MAX_GESTURE_STEPS];
+int gestureLength = 0;
+int gestureIndex = 0;
+unsigned long gestureStepEndsAt = 0;
+
+unsigned long fullMoveMs() {
+    return (unsigned long)(travelMs * 100 / speedPct) + overrunMs;
+}
+
+void startGestureStep(unsigned long now) {
+    const GestureStep& g = gesture[gestureIndex];
+    gestureStepEndsAt = now + g.ms;
+    applyDrive(g.dir);
+}
+
+void updateGesture(unsigned long now) {
+    if ((long)(now - gestureStepEndsAt) < 0) {
+        return;
+    }
+    if (++gestureIndex >= gestureLength) {
+        applyDrive(0);
+        mode = IDLE;
+        rail = RAIL_IN;  // every gesture ends driving into the inner stop
+        return;
+    }
+    startGestureStep(now);
 }
 
 void stopAll() {
@@ -218,6 +259,34 @@ void servo_present() {
     startMove(+1);
 }
 
+// 1 = peek (switched on), 0 = twitch (switched off). Returns 1 if it started,
+// 0 if the bird was busy or not known to be in.
+int servo_gesture(int on) {
+    if (mode != IDLE || rail != RAIL_IN) {
+        return 0;
+    }
+    unsigned long full = fullMoveMs();
+    unsigned long nudge = max(40UL, (unsigned long)(travelMs * 100 / speedPct) / 4);
+    gestureLength = 0;
+    if (on) {
+        gesture[gestureLength++] = {+1, full};
+        gesture[gestureLength++] = {0, 250};
+        gesture[gestureLength++] = {-1, full};
+    } else {
+        for (int i = 0; i < 2; i++) {
+            gesture[gestureLength++] = {+1, nudge};
+            gesture[gestureLength++] = {-1, nudge + overrunMs + 20};
+        }
+        gesture[gestureLength - 1].ms += 60;  // seat it firmly at the end
+    }
+    gestureIndex = 0;
+    mode = GESTURE;
+    rail = RAIL_MOVING;
+    presenting = false;
+    startGestureStep(millis());
+    return 1;
+}
+
 void servo_set_speed(int pct) { speedPct = constrain(pct, 10, 100); }
 void servo_set_travel(int ms) { travelMs = constrain(ms, 50, 3000); }
 void servo_set_hold(int ms) { holdMs = constrain(ms, 0, 30000); }
@@ -317,12 +386,15 @@ int buzzer_present() { return buzzerFound ? 1 : 0; }
 // --- Buttons ---------------------------------------------------------------
 // Presses are latched here and collected by the Python app's 0.5 s poll, so a
 // quick press is never missed. A press is latched on release, and only if the
-// button went down less than longPressMs before.
+// button went down less than longPressMs before. A hold is latched once, as soon as
+// the button has been down for longPressMs; letting go after a hold does nothing.
 
 bool buttonDown[BUTTON_COUNT];
 unsigned long buttonChangedAt[BUTTON_COUNT];
 unsigned long buttonPressedAt[BUTTON_COUNT];
+bool buttonHeld[BUTTON_COUNT];  // this hold has already been latched
 int buttonPresses = 0;  // bit n set: button n+1 pressed since the last poll
+int buttonHolds = 0;    // bit n set: button n+1 held for longPressMs since the last poll
 
 void button_set_pin(int index, int pin) {
     if (index < 1 || index > BUTTON_COUNT) {
@@ -334,6 +406,7 @@ void button_set_pin(int index, int pin) {
     }
     buttonPins[index - 1] = pin;
     buttonDown[index - 1] = false;
+    buttonHeld[index - 1] = false;
     if (pin >= 0) {
         pinMode(pin, INPUT_PULLUP);
     }
@@ -350,9 +423,14 @@ void updateButtons(unsigned long now) {
             buttonChangedAt[i] = now;
             if (down) {
                 buttonPressedAt[i] = now;
+                buttonHeld[i] = false;
             } else if (now - buttonPressedAt[i] < longPressMs) {
                 buttonPresses |= 1 << i;
             }
+        }
+        if (buttonDown[i] && !buttonHeld[i] && now - buttonPressedAt[i] >= longPressMs) {
+            buttonHeld[i] = true;
+            buttonHolds |= 1 << i;
         }
     }
 }
@@ -361,9 +439,11 @@ void button_set_long_press(int ms) {
     longPressMs = ms > 0 ? ms : 2000;
 }
 
+// Bits 0-3: buttons 1-4 pressed. Bits 4-7: buttons 1-4 held for longPressMs.
 int button_presses() {
-    int pressed = buttonPresses;
+    int pressed = buttonPresses | (buttonHolds << BUTTON_COUNT);
     buttonPresses = 0;
+    buttonHolds = 0;
     return pressed;
 }
 
@@ -556,6 +636,7 @@ void setup() {
     Bridge.provide_safe("servo_set_overrun", servo_set_overrun);
     Bridge.provide_safe("servo_set_hold_for_song", servo_set_hold_for_song);
     Bridge.provide_safe("servo_state", servo_state);
+    Bridge.provide_safe("servo_gesture", servo_gesture);
     Bridge.provide_safe("servo_set_pin", servo_set_pin);
     Bridge.provide_safe("servo_set_direction", servo_set_direction);
     Bridge.provide_safe("pins_scan", pins_scan);
@@ -624,6 +705,10 @@ void loop() {
             }
             break;
         }
+
+        case GESTURE:
+            updateGesture(now);
+            break;
 
         case IDLE:
             break;

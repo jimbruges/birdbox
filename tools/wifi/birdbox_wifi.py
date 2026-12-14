@@ -6,14 +6,21 @@ Runs on the board itself (not in the app's container), as the service that
 tools/wifi/install.sh sets up. It uses NetworkManager (nmcli), which the arduino
 user may control.
 
-- When the board has had no network (Wi-Fi or Ethernet) for a while, it starts an
-  open hotspot called "BirdBox-Setup" (the same on every box, so one printed QR code
+- Dual mode, when birdbox-ap0.service could add a second Wi-Fi interface (ap0)
+  beside wlan0 (tools/wifi/wifi_iface.py, from the INTERCOM project): the hotspot
+  stays up all the time on ap0, 2.4 GHz channel 6, so the QR code on the back always
+  works, while wlan0 stays on (or joins) any network, 2.4 or 5 GHz. The WCN3990 runs
+  the two channels by taking turns. Joining a network keeps the hotspot up; if that
+  fails, it tries once more with the hotspot down, so a network on another channel
+  can always be joined.
+- Single mode (no ap0): when the board has had no network (Wi-Fi or Ethernet) for a
+  while, it starts an open hotspot called "BirdBox-Setup" (the same on every box, so one printed QR code
   works for all of them). Phones that join it get a "sign in to
   network" page: every DNS name points at the board, and port 80 redirects to the
   BirdBox debug page, whose Wi-Fi card lists networks to join. If the app isn't
   running, port 80 shows a small Wi-Fi page of its own instead.
-- While the hotspot is up and nobody has used the portal for a few minutes, it
-  drops the hotspot briefly so NetworkManager can retry the known networks (a
+- Single mode: while the hotspot is up and nobody has used the portal for a few
+  minutes, it drops the hotspot briefly so NetworkManager can retry the known networks (a
   router that was off comes back by itself).
 - It serves a small JSON API for the app on a socket file in the app's data/
   folder, which the container can reach: status, scan, saved networks, connect,
@@ -41,6 +48,8 @@ from pathlib import Path
 APP_DIR = Path(__file__).resolve().parents[2]
 SOCKET_PATH = APP_DIR / "data" / "wifi.sock"
 IFACE = "wlan0"
+AP_IFACE = "ap0"            # made by birdbox-ap0.service at boot, when the chip allows it
+AP_CHANNEL = 6              # dual mode: the hotspot's 2.4 GHz channel (an AP won't start on 5 GHz)
 HOTSPOT_CONN = "BirdBox-Hotspot"
 HOTSPOT_IP = "10.42.0.1"
 APP_PORT = 7000
@@ -82,6 +91,26 @@ HOTSPOT_SSID = "BirdBox-Setup"
 
 def hotspot_ssid() -> str:
     return HOTSPOT_SSID
+
+
+def dual() -> bool:
+    """A second interface for the hotspot exists, so it can run beside the Wi-Fi."""
+    return Path(f"/sys/class/net/{AP_IFACE}").exists()
+
+
+def hotspot_iface() -> str:
+    return AP_IFACE if dual() else IFACE
+
+
+def bind_saved_to_wlan0() -> None:
+    """Keep saved networks off ap0: a profile with no interface could start on either."""
+    for network in saved():
+        try:
+            if not nmcli("-g", "connection.interface-name", "connection", "show", network["name"]).strip():
+                nmcli("connection", "modify", network["name"], "connection.interface-name", IFACE)
+                log(f"Saved network {network['name']!r} now joins on {IFACE} only")
+        except RuntimeError as err:
+            log(f"Couldn't bind {network['name']!r} to {IFACE}: {err}")
 
 
 def online_device() -> tuple[str, str] | None:
@@ -141,15 +170,21 @@ def saved() -> list[dict]:
 
 
 def ensure_hotspot_profile() -> None:
-    """An open access point on 10.42.0.1, with NetworkManager handing out addresses and DNS."""
+    """An open access point on 10.42.0.1, with NetworkManager handing out addresses and DNS.
+
+    Beside the Wi-Fi (dual mode) it's on ap0, channel 6; on its own, on wlan0, any channel.
+    """
+    band, channel = "bg", (AP_CHANNEL if dual() else 0)
     names = {_split(line)[0] for line in nmcli("-t", "-f", "NAME", "connection", "show").splitlines()}
-    settings = ["802-11-wireless.ssid", hotspot_ssid(), "802-11-wireless.mode", "ap", "802-11-wireless.band", "bg",
+    settings = ["connection.interface-name", hotspot_iface(),
+                "802-11-wireless.ssid", hotspot_ssid(), "802-11-wireless.mode", "ap", "802-11-wireless.band", band,
+                "802-11-wireless.channel", str(channel),
                 "ipv4.method", "shared", "ipv4.addresses", f"{HOTSPOT_IP}/24", "ipv6.method", "disabled",
                 "connection.autoconnect", "no"]
     if HOTSPOT_CONN in names:
         nmcli("connection", "modify", HOTSPOT_CONN, *settings)
     else:
-        nmcli("connection", "add", "type", "wifi", "ifname", IFACE, "con-name", HOTSPOT_CONN, *settings)
+        nmcli("connection", "add", "type", "wifi", "ifname", hotspot_iface(), "con-name", HOTSPOT_CONN, *settings)
 
 
 # --- The helper ------------------------------------------------------------------
@@ -167,52 +202,84 @@ class Helper:
         self.last_error: str | None = None
         self.last_result: str | None = None
         self.manual_hotspot = False
+        # Dual mode only:
+        self.ap_up = False                  # the hotspot is running beside the Wi-Fi
+        self.ap_retry_at = 0.0              # don't (re)start it before this: after a failure, or turned off
+        self.ap_note: str | None = None     # why the hotspot isn't up
+        if dual() and not dry_run:
+            bind_saved_to_wlan0()
 
     def touch(self) -> None:
         self.last_portal_use = time.monotonic()
 
     # Network changes. In dry-run mode they're logged, not done.
     def start_hotspot(self, reason: str) -> None:
-        log(f"Starting hotspot {hotspot_ssid()!r}: {reason}")
+        where = f" on {AP_IFACE}, 2.4 GHz channel {AP_CHANNEL}" if dual() else ""
+        log(f"Starting hotspot {hotspot_ssid()!r}{where}: {reason}")
         try:
             self.last_scan = scan(rescan=True) or self.last_scan   # remember what's around for the portal
-            for network in self.last_scan:
-                network["in_use"] = False                           # the hotspot is about to replace it
+            if not dual():
+                for network in self.last_scan:
+                    network["in_use"] = False                       # the hotspot is about to replace it
         except (RuntimeError, subprocess.TimeoutExpired):
             pass
         if not self.dry_run:
+            if dual():
+                # NetworkManager may not have taken on ap0 yet (it's made at boot, outside it).
+                subprocess.run(["nmcli", "device", "set", AP_IFACE, "managed", "yes"], capture_output=True, timeout=10)
             ensure_hotspot_profile()
             nmcli("connection", "up", HOTSPOT_CONN, timeout=40)
-        self.mode, self.hotspot_since = "hotspot", time.monotonic()
+        self.hotspot_since, self.ap_up = time.monotonic(), True
+        if not dual() or online_device() is None:
+            self.mode = "hotspot"
         self.touch()
 
     def stop_hotspot(self) -> None:
         if not self.dry_run and hotspot_active():
             nmcli("connection", "down", HOTSPOT_CONN)
-        self.hotspot_since = None
+        self.hotspot_since, self.ap_up = None, False
+
+    def _join(self, ssid: str, password: str, hidden: bool) -> None:
+        try:
+            nmcli("device", "wifi", "rescan", "ifname", IFACE, timeout=15)
+            time.sleep(3)
+        except (RuntimeError, subprocess.TimeoutExpired):
+            pass
+        args = ["--wait", str(CONNECT_TIMEOUT_S), "device", "wifi", "connect", ssid, "ifname", IFACE]
+        if password:
+            args += ["password", password]
+        if hidden:
+            args += ["hidden", "yes"]
+        nmcli(*args, timeout=CONNECT_TIMEOUT_S + 10)
 
     def connect(self, ssid: str, password: str, hidden: bool = False) -> None:
-        """Join a network, from the hotspot or not. On failure the hotspot comes back if it was up."""
+        """Join a network, from the hotspot or not. On failure the hotspot comes back if it was up.
+
+        In dual mode the hotspot stays up while wlan0 joins, so a phone on it keeps the
+        page. If that fails for any reason but the password, it tries once more with the
+        hotspot down, so any network, on any channel, can be joined.
+        """
         with self.lock:
             was_hotspot = self.mode == "hotspot"
             self.mode, self.last_error, self.last_result = "connecting", None, None
             known = {n["name"] for n in saved()}
-            log(f"Connecting to {ssid!r}")
+            log(f"Connecting to {ssid!r}" + (" (hotspot stays up)" if dual() else ""))
             try:
                 if self.dry_run:
                     raise RuntimeError("dry run: not connecting")
-                self.stop_hotspot()
-                try:
-                    nmcli("device", "wifi", "rescan", "ifname", IFACE, timeout=15)
-                    time.sleep(3)
-                except (RuntimeError, subprocess.TimeoutExpired):
-                    pass
-                args = ["--wait", str(CONNECT_TIMEOUT_S), "device", "wifi", "connect", ssid, "ifname", IFACE]
-                if password:
-                    args += ["password", password]
-                if hidden:
-                    args += ["hidden", "yes"]
-                nmcli(*args, timeout=CONNECT_TIMEOUT_S + 10)
+                if dual():
+                    try:
+                        self._join(ssid, password, hidden)
+                    except (RuntimeError, subprocess.TimeoutExpired) as err:
+                        if "Secrets were required" in str(err) or "password" in str(err).lower():
+                            raise
+                        log(f"Couldn't join {ssid!r} beside the hotspot ({err}): trying without it")
+                        self.stop_hotspot()
+                        self.ap_retry_at = time.monotonic() + RETRY_WAIT_S   # tick brings it back after
+                        self._join(ssid, password, hidden)
+                else:
+                    self.stop_hotspot()
+                    self._join(ssid, password, hidden)
                 self.mode, self.offline_since, self.manual_hotspot = "online", None, False
                 self.last_result = f"Connected to {ssid}"
                 log(self.last_result)
@@ -227,7 +294,9 @@ class Helper:
                         nmcli("connection", "delete", "id", ssid)   # don't keep a profile that never worked
                     except RuntimeError:
                         pass
-                if was_hotspot or online_device() is None:
+                if dual():
+                    self.mode = "online" if online_device() else ("hotspot" if self.ap_up else "offline")
+                elif was_hotspot or online_device() is None:
                     self.start_hotspot("couldn't join the chosen network")
                 else:
                     self.mode = "online"
@@ -265,6 +334,15 @@ class Helper:
 
     def set_hotspot(self, on: bool) -> None:
         with self.lock:
+            if dual():
+                # The hotspot runs beside the Wi-Fi all the time: "on" brings it back
+                # now, "off" takes it down until the portal's idle time has passed.
+                self.ap_retry_at = 0.0 if on else time.monotonic() + IDLE_RETRY_S
+                if not on:
+                    self.stop_hotspot()
+                    if online_device() is None:
+                        self.mode = "offline"
+                return
             if on and self.mode != "hotspot":
                 self.manual_hotspot = True
                 self.start_hotspot("started from the debug page")
@@ -274,7 +352,37 @@ class Helper:
                 self.mode, self.offline_since, self.grace = "offline", time.monotonic(), RETRY_WAIT_S
 
     # The loop.
+    def tick_dual(self) -> None:
+        """The hotspot on ap0 all the time, beside whatever wlan0 is doing."""
+        with self.lock:
+            if self.mode == "connecting":
+                return
+            now = time.monotonic()
+            up = online_device()
+            if not self.dry_run:
+                self.ap_up = hotspot_active()
+            if up:
+                if self.mode != "online":
+                    log(f"Online via {up[0]} ({up[1]})")
+                self.mode, self.offline_since = "online", None
+            else:
+                if self.mode == "online" or self.offline_since is None:
+                    log("Network lost")
+                    self.offline_since = now
+                self.mode = "hotspot" if self.ap_up else "offline"
+            if self.ap_up or now < self.ap_retry_at:
+                return
+            try:
+                self.start_hotspot(f"beside {up[1]}" if up else "no network")
+                self.ap_note = None
+            except (RuntimeError, subprocess.TimeoutExpired) as err:
+                self.ap_retry_at = now + IDLE_RETRY_S
+                self.ap_note = f"The hotspot couldn't start: {err}"
+                log(self.ap_note)
+
     def tick(self) -> None:
+        if dual():
+            return self.tick_dual()
         with self.lock:
             if self.mode == "connecting":
                 return
@@ -324,10 +432,14 @@ class Helper:
             "via": up[0] if up else None,
             "signal": signal,
             "ip": ip_address(),
+            "dual": dual(),
             "hotspot": {"ssid": hotspot_ssid(), "ip": HOTSPOT_IP, "open": True,
                         "manual": self.manual_hotspot,
+                        "active": self.ap_up if dual() else self.mode == "hotspot",
+                        "channel": AP_CHANNEL if dual() else None,
+                        "note": self.ap_note,
                         "retry_in_s": max(0, int(IDLE_RETRY_S - (time.monotonic() - self.last_portal_use)))
-                        if self.mode == "hotspot" else None},
+                        if self.mode == "hotspot" and not dual() else None},
             "last_error": self.last_error,
             "last_result": self.last_result,
         }
@@ -407,10 +519,17 @@ def make_handler(helper: Helper, portal: bool):
         def do_HEAD(self):
             self.do_GET()
 
+        def _on_hotspot(self) -> bool:
+            """The request came in over the BirdBox hotspot (in dual mode the home network works too)."""
+            try:
+                return self.connection.getsockname()[0] == HOTSPOT_IP
+            except OSError:
+                return helper.mode == "hotspot"
+
         def do_GET(self):
             if portal:
                 helper.touch()
-                if helper.mode != "hotspot":
+                if not self._on_hotspot():
                     # On the home network, port 80 is just a short way to the debug page.
                     host = (self.headers.get("Host") or "").split(":")[0] or HOTSPOT_IP
                     return self._send(302, b"", "text/plain", {"Location": f"http://{host}:{APP_PORT}/"})
@@ -421,9 +540,14 @@ def make_handler(helper: Helper, portal: bool):
                 if self.path == "/status":
                     return self._json(200, helper.status())
                 if self.path.startswith("/scan"):
-                    if helper.mode == "hotspot":
+                    if helper.mode == "hotspot" and not dual():
                         return self._json(200, {"networks": helper.last_scan, "cached": True})
-                    helper.last_scan = scan(rescan="rescan=0" not in self.path)
+                    try:
+                        helper.last_scan = scan(rescan="rescan=0" not in self.path)
+                    except (RuntimeError, subprocess.TimeoutExpired):
+                        if not dual():
+                            raise
+                        return self._json(200, {"networks": helper.last_scan, "cached": True})
                     return self._json(200, {"networks": helper.last_scan, "cached": False})
                 if self.path == "/saved":
                     return self._json(200, {"networks": saved()})
@@ -437,7 +561,7 @@ def make_handler(helper: Helper, portal: bool):
             except ValueError:
                 return self._json(400, {"detail": "bad request"})
             if portal:
-                if helper.mode != "hotspot" or self.path != "/connect":
+                if not self._on_hotspot() or self.path != "/connect":
                     return self._send(403, b"Only on the BirdBox hotspot", "text/plain")
                 helper.touch()
                 ssid = (body.get("other") or body.get("ssid") or "").strip()
@@ -517,7 +641,8 @@ def main() -> None:
         log(f"Captive portal on port {args.portal_port}")
     except OSError as err:
         log(f"No captive portal on port {args.portal_port} ({err}); the debug page still works on :{APP_PORT}")
-    log(f"BirdBox Wi-Fi helper{' (dry run)' if args.dry_run else ''}: API at {sock}, hotspot {hotspot_ssid()!r}")
+    log(f"BirdBox Wi-Fi helper{' (dry run)' if args.dry_run else ''}: API at {sock}, hotspot {hotspot_ssid()!r}, "
+        + (f"dual mode (hotspot on {AP_IFACE} beside the Wi-Fi)" if dual() else "single mode (hotspot only when offline)"))
     helper.run()
 
 

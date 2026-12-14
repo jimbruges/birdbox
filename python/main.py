@@ -20,6 +20,7 @@ variable.
 import io
 import json
 import math
+import socket
 import threading
 import time
 import wave
@@ -97,8 +98,9 @@ def on_remote_bird(detection: Detection) -> None:
 
     In "cloud" mode this unit has no microphone and plays the other unit's birds as
     its own. In "both" mode they're logged apart from this unit's own birds (source
-    "cloud"), for the cloud cards and summary, and only sing and move the bird when
-    cloud_birds_act is on. They aren't counted or published as this unit's birds.
+    "cloud"), for the cloud cards and summary, and sing with cloud_birdsong_enabled
+    and move the bird with cloud_servo_enabled. They aren't counted or published as
+    this unit's birds.
     """
     _from_box("cloud")                  # starts the place-name lookup, if there is one to do
     if settings["listen_mode"] != "both":
@@ -108,11 +110,11 @@ def on_remote_bird(detection: Detection) -> None:
                    source="cloud")
     birdinfo.prefetch(detection.scientific_name, detection.common_name,
                       use_llm=settings["card_description"] and settings["card_llm"])
-    if settings["cloud_birds_act"]:
-        if servo_enabled:
-            Bridge.notify("servo_present")
-        if birdsong_enabled:
-            play_song(detection.scientific_name, wait_for_bird=servo_enabled)
+    moves = settings["cloud_servo_enabled"]
+    if moves:
+        Bridge.notify("servo_present")
+    if settings["cloud_birdsong_enabled"]:
+        play_song(detection.scientific_name, wait_for_bird=moves)
     if settings["printer_enabled"] and settings["print_each_detection"]:
         line = receipts.scroll_line(common=detection.common_name, when=detection.timestamp,
                                     confidence=detection.confidence, size=settings["scroll_size"],
@@ -478,7 +480,7 @@ def apply_button_pin(index: int):
 
 def apply_button_long_press(value: float) -> None:
     Bridge.call("button_set_long_press", int(value * 1000))
-    logger.info(f"Button presses held {value:g} s or more are ignored")
+    logger.info(f"Holding a button {value:g} s switches its song or bird on/off")
 
 
 def apply_logged(name: str):
@@ -517,7 +519,8 @@ SETTINGS = {
     "scroll_size": (int, 10, 9, 13, None, apply_logged("Scroll line text size"), "Printer", "Scroll line text size", "px", False),
     "listen_mode": (str, "mic", None, None, None, apply_listen_mode, "Listening", "Birdsong comes from", "", False),
     "source_thing_id": (str, "", None, None, None, apply_source_thing, "Listening", "Sending BirdBox's Thing ID", "", False),
-    "cloud_birds_act": (bool, True, None, None, None, apply_logged("Other BirdBox's birds sing and move"), "Listening", "In Both mode, the other BirdBox's birds also sing and move the bird", "", False),
+    "cloud_birdsong_enabled": (bool, True, None, None, None, apply_logged("Other BirdBox's birds sing"), "Listening", "In Both mode, the other BirdBox's birds sing", "", False),
+    "cloud_servo_enabled": (bool, True, None, None, None, apply_logged("Other BirdBox's birds move the bird"), "Listening", "In Both mode, the other BirdBox's birds move the bird", "", False),
     "printer_port": (str, "serial", None, None, None, apply_printer_port, "Printer", "Connected to", "", False),
     "printer_uart": (int, 3, 1, 3, None, apply_printer_uart, "Printer", "Printer UART", "", False),
     "printer_baud": (int, 9600, 9600, 115200, None, apply_printer_baud, "Printer", "Serial speed", "baud", False),
@@ -541,7 +544,7 @@ SETTINGS = {
     "button4_pin": (int, -1, -1, 21, None, apply_button_pin(4), "Buttons", "Button 4 pin", "", False),
     "button4_action": (str, "summary_cloud", None, None, None, apply_logged("Button 4 action"), "Buttons", "Button 4 does", "", False),
     "button_cooldown_s": (int, 15, 15, 300, 1, apply_logged("Button rest after a press"), "Buttons", "Buttons rest after a press", "s", False),
-    "button_long_press_s": (float, 2.0, 0.5, 10.0, 0.5, apply_button_long_press, "Buttons", "Ignore a press held this long or longer", "s", False),
+    "button_long_press_s": (float, 2.0, 0.5, 10.0, 0.5, apply_button_long_press, "Buttons", "Hold this long to switch song or bird on/off (doesn't print)", "s", False),
     "debug_ui": (bool, True, None, None, None, apply_debug_ui, "Debug", "Debug UI", "", True),
 }
 SKETCH_SETTINGS = ("servo_pin", "servo_reverse", "servo_speed", "travel_ms", "home_overrun", "hold_ms", "hold_for_song",
@@ -716,6 +719,10 @@ def push_sketch_settings() -> None:
 
 
 _saved = _load_saved()
+# cloud_birds_act (one switch for both) became cloud_birdsong_enabled and cloud_servo_enabled.
+if "cloud_birds_act" in _saved:
+    for _name in ("cloud_birdsong_enabled", "cloud_servo_enabled"):
+        _saved.setdefault(_name, _saved["cloud_birds_act"])
 settings = {name: _coerce(name, _saved.get(name, spec[1])) for name, spec in SETTINGS.items()}
 if _saved:
     logger.info(f"Loaded saved settings from {SETTINGS_FILE.name}")
@@ -1526,6 +1533,103 @@ PRINTER_CHECK_S = 30
 # button_long_press_s or longer.)
 _buttons_ready_at = 0.0
 
+# Holding a button for button_long_press_s switches something on or off instead of
+# printing. Buttons 1 and 2 are this BirdBox's pair, 3 and 4 the other BirdBox's
+# (as their default print actions are): the left one of each pair (1, 3) switches
+# the birdsong, the right one (2, 4) the servo. In "cloud" mode the other BirdBox's
+# birds are this unit's own, so both pairs switch the same thing.
+BUTTON_TOGGLES = {1: "birdsong_enabled", 2: "servo_enabled",
+                  3: "cloud_birdsong_enabled", 4: "cloud_servo_enabled"}
+
+# Shows a switch, so it can be told apart without the debug page.
+# Birdsong: a rising C major arpeggio for on, a falling C minor one for off.
+def _arpeggio(notes: list[int]) -> list[tuple[int, int, int]]:
+    song = []
+    for i, hz in enumerate(notes):
+        song += [(hz, hz, 220 if i == len(notes) - 1 else 110), (0, 0, 25)]
+    return song[:-1]
+
+
+SONG_ON = _arpeggio([1047, 1319, 1568, 2093])   # C6 E6 G6 C7
+SONG_OFF = _arpeggio([2093, 1568, 1245, 1047])  # C7 G6 Eb6 C6
+
+
+# Buttons 3 and 4 are about the other BirdBox, which only reaches this one over the
+# internet: without it they sound two low buzzes first (and still do their job, from
+# what was received before).
+NO_INTERNET = [(400, 400, 160), (0, 0, 90), (400, 400, 260), (0, 0, 250)]
+CLOUD_BUTTONS = (3, 4)
+INTERNET_HOST = ("api2.arduino.cc", 443)   # Arduino Cloud, which the other BirdBox's birds come through
+INTERNET_CHECK_S = 15
+_internet: bool | None = None               # None until the first check
+
+
+def _watch_internet() -> None:
+    global _internet
+    while True:
+        try:
+            socket.create_connection(INTERNET_HOST, timeout=4).close()
+            online = True
+        except OSError:
+            online = False
+        if online != _internet:
+            logger.info("Internet reachable" if online else "No internet: the cloud buttons buzz when pressed")
+        _internet = online
+        time.sleep(INTERNET_CHECK_S)
+
+
+threading.Thread(target=_watch_internet, name="internet", daemon=True).start()
+
+
+def _cloud_button_offline(n: int) -> bool:
+    return n in CLOUD_BUTTONS and _internet is False
+
+
+def _play_tones(song: list[tuple[int, int, int]]) -> None:
+    sent_at = time.monotonic()
+    try:
+        with _bridge_lock:
+            Bridge.call("buzzer_clear")
+            for chunk in songs.encode_chunks(song):
+                if Bridge.call("buzzer_add", chunk) < 0:
+                    return                      # no buzzer
+            Bridge.call("buzzer_start")
+    except Exception as err:  # noqa: BLE001 - the switch itself has happened
+        logger.warning(f"Could not play the button's sound: {err}")
+        return
+    birds.mute(sent_at, sent_at + sum(ms for _, _, ms in song) / 1000 + BIRDSONG_MUTE_TAIL_S)
+
+
+def _sound(song: list[tuple[int, int, int]]) -> None:
+    threading.Thread(target=_play_tones, args=(song,), name="button-sound", daemon=True).start()
+
+
+def toggle_from_button(n: int) -> None:
+    offline = _cloud_button_offline(n)
+    if offline:
+        logger.info(f"Button {n} held with no internet: the other BirdBox's birds can't arrive")
+    name = BUTTON_TOGGLES[n]
+    if settings["listen_mode"] == "cloud" and name.startswith("cloud_"):
+        name = name.removeprefix("cloud_")
+    value = change_setting(name, not settings[name], publish=True)
+    whose = "the other BirdBox's birds" if name.startswith("cloud_") else "this BirdBox's birds"
+    what = "Birdsong" if "birdsong" in name else "Bird moving"
+    note = (" (not following another BirdBox, so this changes nothing yet)"
+            if name.startswith("cloud_") and settings["listen_mode"] != "both" else "")
+    logger.info(f"Button {n} held: {what} for {whose} {'on' if value else 'off'}{note}")
+    lead = NO_INTERNET if offline else []
+    if "birdsong" in name:
+        _sound(lead + (SONG_ON if value else SONG_OFF))
+    else:
+        if lead:
+            _sound(lead)
+        # Bird: a peek out of the hole for on, two twitches inside the box for off.
+        try:
+            if not _bridge("servo_gesture", 1 if value else 0):
+                logger.info("The bird is busy, so it doesn't show the switch")
+        except Exception as err:  # noqa: BLE001 - the switch itself has happened
+            logger.warning(f"Could not show the switch with the bird: {err}")
+
 
 def _check_schedule() -> None:
     """Print the daily summary once, at the start of summary_hour."""
@@ -1603,8 +1707,16 @@ def heartbeat() -> None:
         if _last_state is None:
             logger.warning(f"Sketch not answering yet: {err}")
         return
-    # Bit n of the sketch's button_presses() is button n+1.
+    # Bits 4-7 of the sketch's button_presses() are buttons 1-4 held. Holds don't
+    # print, so they don't wait for the buttons' rest or for the printer.
     for n in (1, 2, 3, 4):
+        if presses & (1 << (n + 3)):
+            toggle_from_button(n)
+    # Bits 0-3 are buttons 1-4 pressed.
+    for n in (1, 2, 3, 4):
+        if presses & (1 << (n - 1)) and _cloud_button_offline(n):
+            logger.info(f"Button {n} pressed with no internet: the other BirdBox's birds can't arrive")
+            _sound(NO_INTERNET)
         if presses & (1 << (n - 1)):
             action = settings[f"button{n}_action"]
             if action == "none":

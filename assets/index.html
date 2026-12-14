@@ -626,7 +626,11 @@
         `http://${w.board || "birdbox"}.local:7000`;
       $("wifiHotspot").textContent = "Stop the hotspot";
     } else {
-      $("wifiHotspot").textContent = "Start the hotspot now";
+      const beside = w.dual && w.hotspot && w.hotspot.active;
+      $("wifiHotspot").textContent = beside ? "Stop the hotspot for 5 minutes" : "Start the hotspot now";
+      $("wifiHotspotInfo").textContent = w.dual
+        ? `The ${(w.hotspot && w.hotspot.ssid) || "setup"} hotspot runs beside this Wi-Fi (2.4 GHz channel ${(w.hotspot && w.hotspot.channel) || 6}), so the QR code on the back always works.`
+        : "The box leaves this Wi-Fi and makes its own, to set up from a phone. It comes back to a saved network after 5 minutes unused.";
       if (mode === "connecting") {
         state.textContent = "joining…";
         state.className = "pill";
@@ -634,7 +638,8 @@
       } else if (w.connection) {
         state.textContent = w.via === "ethernet" ? "Ethernet" : "connected";
         state.className = "pill ok";
-        detail.textContent = `${w.connection}${w.signal != null ? ` ${bars(w.signal)} ${w.signal}%` : ""}${w.ip ? ` · ${w.ip}` : ""}`;
+        detail.textContent = `${w.connection}${w.signal != null ? ` ${bars(w.signal)} ${w.signal}%` : ""}${w.ip ? ` · ${w.ip}` : ""}` +
+          (beside ? ` · hotspot ${w.hotspot.ssid} on too` : "");
       } else {
         state.textContent = "no network";
         state.className = "pill bad";
@@ -751,8 +756,8 @@
       }).catch((e) => toast(e.message, true));
     });
     $("wifiHotspot").addEventListener("click", () => {
-      const on = !(wifiStatus && wifiStatus.mode === "hotspot");
-      if (on && !confirm("Start the hotspot? This box leaves your Wi-Fi, and this page stops responding until you join the BirdBox hotspot. It goes back to a saved network after 5 minutes unused.")) return;
+      const on = !(wifiStatus && (wifiStatus.mode === "hotspot" || (wifiStatus.dual && wifiStatus.hotspot && wifiStatus.hotspot.active)));
+      if (on && !(wifiStatus && wifiStatus.dual) && !confirm("Start the hotspot? This box leaves your Wi-Fi, and this page stops responding until you join the BirdBox hotspot. It goes back to a saved network after 5 minutes unused.")) return;
       api("/api/wifi/hotspot", { on }).then(() => toast(on ? "Starting the hotspot" : "Stopping the hotspot"))
         .catch((e) => toast(e.message, true));
     });

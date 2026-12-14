@@ -92,7 +92,7 @@ variables on the device, hence the API and its key.
 **Both mode** keeps the two apart. The detection log has a `source` column (`local`
 or `cloud`; older logs become `local`), and every count, card and summary is for one
 source. The other unit's birds aren't counted in this unit's Cloud variables. They
-sing and move the bird only with `cloud_birds_act` on.
+sing with `cloud_birdsong_enabled` and move the bird with `cloud_servo_enabled`.
 
 **Receipts from another BirdBox** (Both mode, and every receipt in receiver mode)
 start with a black *dispatch band*: a broadcast icon, **FROM <its Thing name>**, its
@@ -226,7 +226,8 @@ doing that here would have taken the board off the network this was built over.
 |---|---|---|
 | `listen_mode` | `mic` | `mic`, `cloud` or `both` |
 | `source_thing_id` | empty | The other BirdBox's Thing ID |
-| `cloud_birds_act` | on | In Both mode, the other unit's birds also sing and move the bird |
+| `cloud_birdsong_enabled` | on | In Both mode, the other unit's birds sing (hold button 3 to switch) |
+| `cloud_servo_enabled` | on | In Both mode, the other unit's birds move the bird (hold button 4 to switch) |
 | `servo_pin` | 9 | D2, D3, D5–D13 (D4 has no PWM) |
 | `servo_reverse` | off | The bird goes in when it should come out |
 | `printer_heat` | 0 | Print darkness for CSN-A2 family printers; 0 = the printer's own |
