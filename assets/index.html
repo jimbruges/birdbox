@@ -419,6 +419,7 @@
     <div class="row">
       <span>Rail <span class="big" id="railState">-</span></span>
       <span class="pill" id="servoOn">-</span>
+      <span class="pill" id="silentOn" title="Set under Settings → Silent hours">-</span>
     </div>
     <div class="muted">Each move drives to a hard stop: travel time ÷ speed, plus the overrun into the stop.</div>
 
@@ -500,6 +501,20 @@
       <button id="btnSongName" type="button">Play</button>
     </div>
     <div class="muted" id="songInfo">Test buttons play even while birdsong_enabled is off.</div>
+  </section>
+
+  <section class="card wide">
+    <h2>Updates</h2>
+    <div class="row">
+      <span class="pill" id="updState">-</span>
+      <span id="updMsg" class="muted">-</span>
+    </div>
+    <div class="muted" id="updDetail">-</div>
+    <div class="row">
+      <button id="btnUpdCheck" type="button">Check now</button>
+    </div>
+    <div class="muted">The board checks main on GitHub every hour. With "Update automatically" on (Settings → Updates)
+      it pulls new commits, re-runs any setup scripts that changed and restarts the app.</div>
   </section>
 
   <section class="card wide">
@@ -969,6 +984,40 @@
     $("servoOn").textContent = servo.enabled ? "servo enabled" : "servo disabled";
   }
 
+  const hh = (h) => String(h).padStart(2, "0") + ":00";
+  function renderSilent(sil) {
+    if (!sil) return;
+    const pill = $("silentOn");
+    pill.textContent = !sil.enabled ? "silent hours off"
+      : sil.active ? `silent until ${hh(sil.end)}` : `silent ${hh(sil.start)}–${hh(sil.end)}`;
+    pill.className = "pill " + (sil.active ? "warn" : "");
+    pill.title = `Detections don't move the bird or sing during silent hours. Board clock: ${sil.board_time}. Set under Settings → Silent hours.`;
+  }
+
+  function renderUpdate(u) {
+    if (!u) return;
+    const when = (t) => t ? new Date(t * 1000).toLocaleString() : "-";
+    const state = $("updState");
+    if (!u.installed) {
+      state.textContent = "not installed";
+      state.className = "pill";
+      $("updMsg").textContent = "Automatic updates need the updater on the board.";
+      $("updDetail").textContent = `On the board, run: cd ~/ArduinoApps/birdbox && ${u.install}`;
+      $("btnUpdCheck").disabled = true;
+      return;
+    }
+    $("btnUpdCheck").disabled = !!u.requested;
+    const labels = { up_to_date: "up to date", available: "update available", updated: "updated",
+                     blocked: "blocked", error: "error" };
+    state.textContent = u.requested ? "checking…" : (labels[u.state] || u.state || "-");
+    state.className = "pill " + ({ up_to_date: "ok", updated: "ok", available: "warn", blocked: "bad", error: "bad" }[u.state] || "");
+    $("updMsg").textContent = u.message || "";
+    const cur = u.current ? `Running ${u.current.sha} “${u.current.subject}”` : "";
+    const latest = u.latest && u.behind ? `; main has ${u.latest.sha} “${u.latest.subject}”` : "";
+    $("updDetail").textContent = `${cur}${latest}. Last checked ${when(u.checked_at)}`
+      + (u.updated_at ? `, last updated ${when(u.updated_at)}` : "") + (u.stale ? " (the hourly check seems to have stopped)" : "") + ".";
+  }
+
   // --- Settings: controls built from the server's list ---------------------
   // A control the user has touched is left alone by the 500 ms refresh until
   // its change has been applied (or 15 s pass), so it never snaps back mid-edit.
@@ -1161,6 +1210,8 @@
       renderLevel(data.mic);
       renderModel(data.birdnet);
       renderServo(data.servo);
+      renderSilent(data.silent);
+      renderUpdate(data.update);
       renderSettings(data.settings || []);
       renderBirdsong(data.birdsong);
       renderPrinter(data.printer);
@@ -1308,6 +1359,8 @@
     $("btnIn").addEventListener("click", () => send("in"));
     $("btnStop").addEventListener("click", () => send("stop"));
     $("btnTest").addEventListener("click", () => send("test"));
+    $("btnUpdCheck").addEventListener("click", () => api("/api/update_check", {})
+      .then(() => toast("Checking GitHub for updates…")).catch((err) => toast(err.message, true)));
     $("btnSong").addEventListener("click", () => playSong($("songPick").value));
     $("btnSongName").addEventListener("click", () => playSong($("songName").value.trim()));
     $("btnDemo").addEventListener("click", () => {

@@ -43,6 +43,7 @@ import receipts
 import remote
 import setup_wizard
 import songs
+import updater
 import wifi
 from printer import Printer
 
@@ -93,6 +94,45 @@ def _roll_over_day() -> None:
         logger.info("New day, counters reset")
 
 
+# --- Silent hours ----------------------------------------------------------------
+# At night the bird stays in and the buzzer stays quiet: detections are still
+# logged, counted, published and printed, they just don't move or sing. The
+# window can cross midnight (21 to 7 by default). Test buttons still work.
+
+def in_silent_hours(now: datetime | None = None) -> bool:
+    """Whether now falls in the silent window (start hour inclusive, end hour exclusive)."""
+    if not settings["silent_hours"]:
+        return False
+    start, end = settings["silent_start"], settings["silent_end"]
+    if start == end:
+        return False                     # an empty window, not a 24-hour one
+    hour = (now or datetime.now()).hour
+    return start <= hour < end if start < end else hour >= start or hour < end
+
+
+def silent_status() -> dict:
+    """For the debug page and the wizard: the window, whether it's on now, and the board's clock."""
+    now = datetime.now()
+    return {"enabled": settings["silent_hours"], "active": in_silent_hours(now),
+            "start": settings["silent_start"], "end": settings["silent_end"],
+            "board_time": now.strftime("%H:%M")}
+
+
+_silent_logged_on: date | None = None
+
+
+def _quiet_now(common_name: str) -> bool:
+    """True during silent hours; logs the first quiet detection each night."""
+    global _silent_logged_on
+    if not in_silent_hours():
+        return False
+    if _silent_logged_on != date.today():
+        _silent_logged_on = date.today()
+        logger.info(f"Silent hours ({settings['silent_start']:02d}:00-{settings['silent_end']:02d}:00): "
+                    f"{common_name} logged without moving or singing")
+    return True
+
+
 def on_remote_bird(detection: Detection) -> None:
     """Another BirdBox's bird, from Arduino Cloud.
 
@@ -110,10 +150,11 @@ def on_remote_bird(detection: Detection) -> None:
                    source="cloud")
     birdinfo.prefetch(detection.scientific_name, detection.common_name,
                       use_llm=settings["card_description"] and settings["card_llm"])
-    moves = settings["cloud_servo_enabled"]
+    quiet = _quiet_now(detection.common_name)
+    moves = settings["cloud_servo_enabled"] and not quiet
     if moves:
         Bridge.notify("servo_present")
-    if settings["cloud_birdsong_enabled"]:
+    if settings["cloud_birdsong_enabled"] and not quiet:
         play_song(detection.scientific_name, wait_for_bird=moves)
     if settings["printer_enabled"] and settings["print_each_detection"]:
         line = receipts.scroll_line(common=detection.common_name, when=detection.timestamp,
@@ -141,12 +182,13 @@ def on_bird(detection: Detection) -> None:
         f"{detection.timestamp:%H:%M} {detection.common_name} {round(detection.confidence * 100)}%"
     )
 
-    if servo_enabled:
+    quiet = _quiet_now(detection.common_name)
+    if servo_enabled and not quiet:
         # Fire-and-forget: the sketch runs the out/hold/retract cycle on its own
         # clock, we must not block the analysis thread waiting for it.
         Bridge.notify("servo_present")
 
-    if birdsong_enabled:
+    if birdsong_enabled and not quiet:
         # With the servo on, the song waits until the bird is fully out.
         play_song(detection.scientific_name, wait_for_bird=servo_enabled)
 
@@ -507,6 +549,9 @@ SETTINGS = {
     "servo_enabled": (bool, True, None, None, None, apply_servo_enabled, "Bird box", "Bird moves", "", True),
     "birdsong_enabled": (bool, True, None, None, None, apply_birdsong_enabled, "Bird box", "Birdsong", "", True),
     "hold_for_song": (bool, True, None, None, None, apply_hold_for_song, "Bird box", "Stay out until the song ends (+0.3 s)", "", True),
+    "silent_hours": (bool, True, None, None, None, apply_logged("Silent hours"), "Silent hours", "Keep the bird still and quiet at night", "", False),
+    "silent_start": (int, 21, 0, 23, None, apply_logged("Silent hours start"), "Silent hours", "Quiet from", "", False),
+    "silent_end": (int, 7, 0, 23, None, apply_logged("Silent hours end"), "Silent hours", "Until", "", False),
     "servo_pin": (int, 9, 2, 13, None, apply_servo_pin, "Servo", "Signal pin", "", False),
     "servo_reverse": (bool, False, None, None, None, apply_servo_reverse, "Servo", "Reverse direction (bird goes in when it should come out)", "", False),
     "servo_speed": (int, 40, 10, 100, 1, apply_servo_speed, "Servo", "Speed", "%", True),
@@ -555,6 +600,7 @@ SETTINGS = {
     "button4_hold_action": (str, "servo_cloud", None, None, None, apply_logged("Button 4 hold action"), "Buttons", "Button 4 held does", "", False),
     "button_cooldown_s": (int, 15, 15, 300, 1, apply_logged("Button rest after a press"), "Buttons", "Buttons rest after a press", "s", False),
     "button_long_press_s": (float, 2.0, 0.5, 10.0, 0.5, apply_button_long_press, "Buttons", "Hold this long to switch song or bird on/off (doesn't print)", "s", False),
+    "auto_update": (bool, True, None, None, None, apply_logged("Automatic updates"), "Updates", "Update automatically from GitHub (needs tools/update/install.sh)", "", False),
     "debug_ui": (bool, True, None, None, None, apply_debug_ui, "Debug", "Debug UI", "", True),
 }
 SKETCH_SETTINGS = ("servo_pin", "servo_reverse", "servo_speed", "travel_ms", "travel_in_ms", "home_overrun", "hold_ms", "hold_for_song",
@@ -578,6 +624,7 @@ CHOICES = {
     "printer_raster": {"esc_k": "ESC K (SPRT / RS PRO panel printers)", "gs_v0": "GS v 0 (ESC/POS raster; CSN-A2)",
                        "esc_star": "ESC * (bit image)", "dc2_star": "DC2 * (Adafruit firmware)"},
     "scroll_size": {str(n): f"{n} px ({(n + 3) / 8:.1f} mm a line)" for n in range(9, 14)},
+    **{name: {str(h): f"{h:02d}:00" for h in range(24)} for name in ("silent_start", "silent_end")},
     "printer_busy_pin": {"-1": "Not used", **{str(d): f"D{d}" for d in (2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13)}},
     **{f"button{n}_action": {"card": "Print the bird card", "summary": "Print the daily summary",
                              "line": "Print a scroll line",
@@ -1041,6 +1088,8 @@ def api_status() -> dict:
             "windows_muted": stats["windows_muted"],
             "last_window_muted": stats["last_window_muted"],
         },
+        "silent": silent_status(),
+        "update": updater.status(),
         "servo": {
             "enabled": servo_enabled,
             "state": cloud.get("servo_state", "unknown"),
@@ -1129,6 +1178,17 @@ def api_setting(body: dict) -> dict:
         raise HTTPException(status_code=409, detail=f"{SETTINGS[name][7]}: {clash}")
     value = change_setting(name, body.get("value"), publish=True)
     return {"ok": True, "name": name, "value": value}
+
+
+def api_update_check(body: dict) -> dict:
+    """Ask the board's updater to check GitHub now (and update, if auto_update is on)."""
+    _require_debug()
+    try:
+        updater.request_check()
+    except ConnectionError as err:
+        raise HTTPException(status_code=503, detail=str(err))
+    logger.info("Update check requested from the debug page")
+    return {"ok": True}
 
 
 def api_mic(body: dict) -> dict:
@@ -1534,6 +1594,7 @@ web_ui.expose_api("POST", "/api/servo", api_servo)
 web_ui.expose_api("GET", "/api/summary", api_summary)
 web_ui.expose_api("POST", "/api/setting", api_setting)
 web_ui.expose_api("POST", "/api/mic", api_mic)
+web_ui.expose_api("POST", "/api/update_check", api_update_check)
 web_ui.expose_api("GET", "/api/songs", api_songs)
 web_ui.expose_api("POST", "/api/birdsong", api_birdsong)
 
