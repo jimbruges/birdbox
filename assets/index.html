@@ -991,7 +991,7 @@
     pill.textContent = !sil.enabled ? "silent hours off"
       : sil.active ? `silent until ${hh(sil.end)}` : `silent ${hh(sil.start)}–${hh(sil.end)}`;
     pill.className = "pill " + (sil.active ? "warn" : "");
-    pill.title = `Detections don't move the bird or sing during silent hours. Board clock: ${sil.board_time}. Set under Settings → Silent hours.`;
+    pill.title = `Detections don't move the bird or sing during silent hours. Clock: ${sil.board_time} (${sil.timezone}). Set under Settings → Silent hours, time zone under Location.`;
   }
 
   function renderUpdate(u) {

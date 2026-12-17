@@ -750,6 +750,7 @@
     main.append(s1, s2, s3, s4);
   }
 
+  const browserTz = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone; } catch (_) { return ""; } })();
   function stepSilent(main) {
     const sil = status.silent || {};
     const hh = (h) => String(h).padStart(2, "0") + ":00";
@@ -766,7 +767,12 @@
       control("silent_start", { onchange: summary }),
       control("silent_end", { onchange: summary }),
       now,
-      tip(`The times follow the board's clock, which says it's ${sil.board_time || "?"} now. If that's not your local time, the board's time zone is wrong: set it with sudo timedatectl set-timezone (for example Europe/London).`));
+      h("h3", {}, "Time zone"),
+      h("p", { class: "lead" }, `The hours follow this time zone (the daily summary and receipt times do too). The BirdBox thinks it's ${sil.board_time || "?"} now.`),
+      control("timezone", { label: "Time zone", onchange: () => go(current) }),
+      browserTz && browserTz !== val("timezone") && S.timezone && S.timezone.choices[browserTz]
+        ? h("div", { class: "row" }, btn(`Use this device's time zone (${browserTz.replace(/_/g, " ")})`, () => set("timezone", browserTz).then(() => go(current)), true))
+        : null);
     summary();
   }
 
@@ -1029,7 +1035,7 @@
         h("tr", {}, h("td", {}, "Buzzer"), h("td", {}, wizard.buzzer_found ? "Found" : "Not found")),
         h("tr", {}, h("td", {}, "Servo"), h("td", {}, `${pinName(val("servo_pin"))}, ${val("travel_ms")} ms travel out${val("travel_in_ms") ? `, ${val("travel_in_ms")} ms in` : ""} at ${val("servo_speed")}%${val("servo_reverse") ? ", reversed" : ""}`)),
         h("tr", {}, h("td", {}, "Silent hours"), h("td", {}, val("silent_hours")
-          ? `Still and quiet from ${String(val("silent_start")).padStart(2, "0")}:00 to ${String(val("silent_end")).padStart(2, "0")}:00` : "Off: moves and sings day and night")),
+          ? `Still and quiet from ${String(val("silent_start")).padStart(2, "0")}:00 to ${String(val("silent_end")).padStart(2, "0")}:00 (${val("timezone")})` : "Off: moves and sings day and night")),
         h("tr", {}, h("td", {}, "Buttons"), h("td", {}, [1, 2, 3, 4].map((n) => val(`button${n}_pin`) >= 0
           ? `${n}: ${pinName(val(`button${n}_pin`))} → ${fmtValue(`button${n}_action`, val(`button${n}_action`))}` : `${n}: not used`).join("; ")
           + `. Rest ${val("button_cooldown_s")} s after a press. Hold ${val("button_long_press_s")} s: ` + [1, 2, 3, 4].filter((n) => val(`button${n}_pin`) >= 0)

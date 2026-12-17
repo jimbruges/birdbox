@@ -117,15 +117,16 @@ def update(check_only: bool) -> None:
     branch = git("rev-parse", "--abbrev-ref", "HEAD")
     common = dict(current=describe("HEAD"), latest=describe(f"origin/{BRANCH}"), behind=behind, branch=branch,
                   enabled=auto_update_on())
+    if branch != BRANCH:
+        write_status(state="blocked", message=f"Not updating: the board is on branch {branch}, not {BRANCH}"
+                     f" (git checkout {BRANCH} to follow it)", **common)
+        return
     if here == there or behind == 0:
         write_status(state="up_to_date", message="Up to date", **common)
         return
     if check_only or not common["enabled"]:
         write_status(state="available", message=f"{behind} new commit(s) on {BRANCH}"
                      + ("" if check_only else "; automatic updates are off"), **common)
-        return
-    if branch != BRANCH:
-        write_status(state="blocked", message=f"Not updating: the board is on branch {branch}, not {BRANCH}", **common)
         return
 
     changed = git("diff", "--name-only", here, there).splitlines()

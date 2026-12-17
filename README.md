@@ -458,7 +458,8 @@ movement and song are skipped, so nobody is woken by a tawny owl. The test butto
 the debug page and in the wizard still work. Set the hours, or switch them off, in the
 wizard's **Silent hours** step or under Settings → **Silent hours** on the debug page
 (the Servo card shows when they're active). The window can cross midnight; the times
-follow the board's clock, so set its time zone with `sudo timedatectl set-timezone`.
+follow the **Time zone** setting (the wizard's Silent hours step, which offers your
+phone's time zone, or Settings → Location), because the app's container runs on UTC.
 
 ## Birdsong
 

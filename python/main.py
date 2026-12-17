@@ -20,12 +20,14 @@ variable.
 import io
 import json
 import math
+import os
 import socket
 import threading
 import time
 import wave
 from datetime import date, datetime, timedelta
 from pathlib import Path
+from zoneinfo import available_timezones
 
 import numpy as np
 from fastapi import HTTPException, Response
@@ -115,7 +117,7 @@ def silent_status() -> dict:
     now = datetime.now()
     return {"enabled": settings["silent_hours"], "active": in_silent_hours(now),
             "start": settings["silent_start"], "end": settings["silent_end"],
-            "board_time": now.strftime("%H:%M")}
+            "board_time": now.strftime("%H:%M"), "timezone": settings["timezone"]}
 
 
 _silent_logged_on: date | None = None
@@ -322,6 +324,18 @@ def apply_location(_value: object = None) -> None:
         birds.set_location(settings["latitude"], settings["longitude"])
     else:
         birds.set_location(None, None)
+
+
+# The app's container runs on UTC whatever the board is set to, so the time zone is
+# a setting: it sets the clock for silent hours, the daily summary, the receipts'
+# times and the detection history.
+TIMEZONES = sorted(available_timezones())
+
+
+def apply_timezone(value: str) -> None:
+    os.environ["TZ"] = value
+    time.tzset()
+    logger.info(f"Time zone set to {value}, local time {datetime.now():%H:%M}")
 
 
 def apply_boost(value: float) -> None:
@@ -546,6 +560,7 @@ SETTINGS = {
     "range_filter": (bool, False, None, None, None, apply_location, "Location", "Range filter", "", True),
     "latitude": (float, 0.0, -90.0, 90.0, None, apply_location, "Location", "Latitude (north +)", "°", True),
     "longitude": (float, 0.0, -180.0, 180.0, None, apply_location, "Location", "Longitude (east +)", "°", True),
+    "timezone": (str, "UTC", None, None, None, apply_timezone, "Location", "Time zone (silent hours, daily summary, receipts)", "", False),
     "servo_enabled": (bool, True, None, None, None, apply_servo_enabled, "Bird box", "Bird moves", "", True),
     "birdsong_enabled": (bool, True, None, None, None, apply_birdsong_enabled, "Bird box", "Birdsong", "", True),
     "hold_for_song": (bool, True, None, None, None, apply_hold_for_song, "Bird box", "Stay out until the song ends (+0.3 s)", "", True),
@@ -624,6 +639,7 @@ CHOICES = {
     "printer_raster": {"esc_k": "ESC K (SPRT / RS PRO panel printers)", "gs_v0": "GS v 0 (ESC/POS raster; CSN-A2)",
                        "esc_star": "ESC * (bit image)", "dc2_star": "DC2 * (Adafruit firmware)"},
     "scroll_size": {str(n): f"{n} px ({(n + 3) / 8:.1f} mm a line)" for n in range(9, 14)},
+    "timezone": {z: z.replace("_", " ") for z in TIMEZONES},
     **{name: {str(h): f"{h:02d}:00" for h in range(24)} for name in ("silent_start", "silent_end")},
     "printer_busy_pin": {"-1": "Not used", **{str(d): f"D{d}" for d in (2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13)}},
     **{f"button{n}_action": {"card": "Print the bird card", "summary": "Print the daily summary",
@@ -791,6 +807,8 @@ if "cloud_birds_act" in _saved:
 settings = {name: _coerce(name, _saved.get(name, spec[1])) for name, spec in SETTINGS.items()}
 if _saved:
     logger.info(f"Loaded saved settings from {SETTINGS_FILE.name}")
+apply_timezone(settings["timezone"])     # before anything reads the clock
+_today = date.today()
 
 
 # The test action always sings this species, matching the felt robin on the prototype.
@@ -1173,6 +1191,8 @@ def api_setting(body: dict) -> dict:
     name = body.get("name")
     if name not in SETTINGS or name == "debug_ui":
         raise HTTPException(status_code=400, detail=f"Unknown setting {name!r}")
+    if name in CHOICES and str(body.get("value")) not in CHOICES[name]:
+        raise HTTPException(status_code=400, detail=f"{SETTINGS[name][7]}: {body.get('value')!r} isn't one of the choices")
     clash = pin_clash(name, body.get("value"))
     if clash:
         raise HTTPException(status_code=409, detail=f"{SETTINGS[name][7]}: {clash}")
