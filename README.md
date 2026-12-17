@@ -231,6 +231,29 @@ later, forget one, or start the hotspot by hand. After joining, the box is at
 `http://<hostname>.local:7000`. `sudo sh tools/wifi/install.sh --uninstall` removes it
 all. Details in [docs/plan-v3.md](docs/plan-v3.md#wi-fi-hotspot-and-captive-portal).
 
+## Automatic updates
+
+Install the updater once, on the board:
+
+```bash
+cd ~/ArduinoApps/birdbox && sudo sh tools/update/install.sh
+```
+
+Every hour (and 5 minutes after boot) it fetches `main` from GitHub. When there are
+new commits it fast-forwards the checkout, re-runs any setup script whose files
+changed (`tools/wifi/install.sh` if the Wi-Fi helper is installed, and its own
+installer), clears the sketch build cache if the sketch changed, and restarts the app
+with `arduino-app-cli` if it was running.
+
+It never overwrites your work: if the board has local commits, is on another branch,
+or has local edits to a file the update changes, it stops and the debug page's
+**Updates** card says why. Switch it off with **Update automatically** (Settings →
+Updates on the debug page); **Check now** on the card runs a check straight away.
+It runs as root from systemd (`birdbox-update.timer`, `birdbox-update.path`), because
+the app's container can't restart the app; git and `arduino-app-cli` run as the app
+folder's owner. Logs: `journalctl -u birdbox-update -e`. `sudo sh tools/update/install.sh
+--uninstall` removes it.
+
 ## Setup wizard
 
 <img src="docs/images/v3/wizard/welcome.png" alt="The setup wizard's welcome page, with the steps listed on the left" width="560">
@@ -426,6 +449,17 @@ The built-in LED lights while the bird is moving or out, so you can test the who
 — mic → BirdNET → Bridge → MCU — with nothing attached. The sketch logs `Buzzer
 found` and `BirdBox servo ready, retracting` to the serial monitor
 (`arduino-app-cli monitor`).
+
+## Silent hours
+
+By default the bird stays in and the buzzer stays quiet from 21:00 to 07:00. Birds
+heard then are still identified, logged, sent to Arduino Cloud and printed; only the
+movement and song are skipped, so nobody is woken by a tawny owl. The test buttons on
+the debug page and in the wizard still work. Set the hours, or switch them off, in the
+wizard's **Silent hours** step or under Settings → **Silent hours** on the debug page
+(the Servo card shows when they're active). The window can cross midnight; the times
+follow the **Time zone** setting (the wizard's Silent hours step, which offers your
+phone's time zone, or Settings → Location), because the app's container runs on UTC.
 
 ## Birdsong
 
