@@ -13,7 +13,7 @@ The app doesn't need Cloud credentials in its code or configuration. The board's
 
 ## Which plan you need
 
-The app registers **32 variables** (24 without the optional printer). On the [Arduino Cloud plans](https://cloud.arduino.cc/plans/)
+The app registers **42 variables** (34 without the optional printer). On the [Arduino Cloud plans](https://cloud.arduino.cc/plans/)
 page, the **Free** plan allows **5 variables per Thing**; **Maker** and above are
 unlimited.
 
@@ -140,12 +140,25 @@ default).
 | `card_llm` | Boolean | `true` | |
 | `card_credits` | Boolean | `true` | |
 | `summary_hour` | Integer Number | `-1` | −1 (off) – 23 |
+| `silent_hours` | Boolean | `true` | |
+| `silent_start` | Integer Number | `21` | 0 – 23 |
+| `silent_end` | Integer Number | `7` | 0 – 23 |
+| `timezone` | Character String | `UTC` | An IANA name, e.g. `Europe/London` |
+| `listen_mode` | Character String | `mic` | `mic`, `cloud`, `both` |
+| `cloud_birdsong_enabled` | Boolean | `true` | |
+| `cloud_servo_enabled` | Boolean | `true` | |
+| `travel_in_ms` | Integer Number | `0` | 0 (same as out) – 3000 |
+| `boost_db` | Floating Point Number | `0.0` | 0 – 30 |
+| `auto_update` | Boolean | `true` | |
 
-Out-of-range values are clamped by the app.
+Out-of-range values are clamped by the app. If it can't use a value at all, such as a
+time zone that doesn't exist, it keeps the current one. Either way it sends the value
+in use back, so the dashboard shows what the board is doing.
 
-The v3 settings (`listen_mode`, `source_thing_id`, the servo pin, print darkness and
-buttons 3 and 4: see [docs/plan-v3.md](plan-v3.md)) are set in the setup wizard or on
-the debug page only, so they don't need Cloud variables.
+The remaining settings (`source_thing_id`, the servo pin and direction, the buttons,
+and the printer's connection and print quality) are set in the setup wizard or on the
+debug page only, so they don't need Cloud variables. The debug page marks them **board
+only**.
 
 The [setup wizard](../README.md#setup-wizard-v3) can also do the quick setup below
 for you: it saves an API key on the board (in the app's `data/cloud-credentials.json`,
@@ -177,6 +190,11 @@ filter ends up in the Indian Ocean and drops almost every species you'll actuall
 hear. `0.0, 0.0` means "not set" and leaves the filter off.
 
 ### Upgrading from an earlier version
+
+To get the silent hours, time zone, listening, travel in, mic boost and automatic
+updates settings on a Thing you already have, run `tools/setup_cloud.py` again (`thing`,
+then `dashboards --pro`), or press **Create them** in the wizard. The dashboard's
+widgets are replaced, so changes you made to it by hand are lost.
 
 If your Thing has `sweep_enabled`, `out_position` or `servo_position`, delete them.
 The current app doesn't use them.
@@ -229,10 +247,18 @@ Switching the bird off and on again from the dashboard:
 | Detection | **Slider** | `cooldown_seconds` | Min `0`, max `600` |
 | Detection | **Switch** | `range_filter` | |
 | Detection | **Value** (editable) | `latitude`, `longitude` | 4 decimals |
+| Silent hours | **Switch** | `silent_hours` | |
+| Silent hours | **Value Dropdown** | `silent_start`, `silent_end` | A label and value for each hour, e.g. `21:00` and `21` |
+| Silent hours | **Value Dropdown** | `timezone` | A selection of time zones. Set any other on the debug page |
+| Other BirdBox | **Value Dropdown** | `listen_mode` | Values `mic`, `cloud`, `both` |
+| Other BirdBox | **Switch** | `cloud_birdsong_enabled`, `cloud_servo_enabled` | |
+| Updates | **Switch** | `auto_update` | Needs the [updater](../README.md#automatic-updates) installed |
 | Calibration | **Slider** | `servo_speed` | Min `10`, max `100` |
 | Calibration | **Slider** | `travel_ms` | Min `50`, max `1500` |
 | Calibration | **Stepper** | `home_overrun` | Min `0`, max `200`, step `10` |
 | Calibration | **Slider** | `hold_ms` | Min `0`, max `10000` |
+| Calibration | **Slider** | `travel_in_ms` | Min `0`, max `3000` |
+| Calibration | **Slider** | `boost_db` | Min `0`, max `30` |
 | Calibration | **Switch** | `debug_ui` | |
 | Printer | **Switch** | `printer_enabled`, `print_each_detection` | |
 | Printer | **Slider** | `summary_hour` | Min `-1`, max `23` |
