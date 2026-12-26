@@ -77,7 +77,7 @@ mic ──► bricks/birdnet ──► Detection ──┬──► Arduino Clou
 | [Mini USB microphone](https://www.amazon.co.uk/Microphone-RILL-Cancelling-Omnidirectional-Recording/dp/B0HN2GWC96/), a USB-C to USB-A adapter and a [USB-C extension cable](https://www.amazon.co.uk/AXFEE-Extension-Extender-Transfer-MacBook/dp/B0DDY62YDM/) | Optional: not needed for a box that plays another BirdBox's birds. The mic goes outside; the extension runs it to the hub's USB-C data port. See [Microphones](#microphones). |
 | 3D-printed enclosure | Eight parts, PLA or PETG: see [`hardware/README.md`](hardware/README.md#printed-enclosure). |
 | M3 self-tapping screws | 10 × M3 × 10 and 8 × M3 × 12 countersunk, 8 × M3 × 8 and 4 × M3 × 10 pan head. 3 mm wood screws also work. |
-| Arduino Cloud account | Free plan for the five-variable dashboard; Maker plan for all 32 variables and for sending birds to another BirdBox. See [Arduino Cloud setup](#arduino-cloud-setup). |
+| Arduino Cloud account | Free plan for the five-variable dashboard; Maker plan for all 42 variables and for sending birds to another BirdBox. See [Arduino Cloud setup](#arduino-cloud-setup). |
 
 The build guide's [Components and supplies](docs/project-hub.md#components-and-supplies)
 has prices and the full screw list.
@@ -248,7 +248,7 @@ with `arduino-app-cli` if it was running.
 It never overwrites your work: if the board has local commits, is on another branch,
 or has local edits to a file the update changes, it stops and the debug page's
 **Updates** card says why. Switch it off with **Update automatically** (Settings →
-Updates on the debug page); **Check now** on the card runs a check straight away.
+Updates on the debug page, or the BirdBox Pro dashboard); **Check now** on the card runs a check straight away.
 It runs as root from systemd (`birdbox-update.timer`, `birdbox-update.path`), because
 the app's container can't restart the app; git and `arduino-app-cli` run as the app
 folder's owner. Logs: `journalctl -u birdbox-update -e`. `sudo sh tools/update/install.sh
@@ -303,7 +303,7 @@ debug page, each linked to the step that fixes it.
 3. **Start the app.** Any variable with no Cloud value yet is seeded from the board's
    current value on first connect.
 
-There are 32 variables (24 without the printer). **On the Free plan (5 variables per
+There are 42 variables (34 without the printer). **On the Free plan (5 variables per
 Thing)**, create only `last_species`, `detections_today`, `servo_enabled`,
 `birdsong_enabled` and `debug_ui` (the **BirdBox Free** dashboard uses exactly these),
 then set everything else in the wizard or the debug page. Settings are saved on the
@@ -457,9 +457,9 @@ heard then are still identified, logged, sent to Arduino Cloud and printed; only
 movement and song are skipped, so nobody is woken by a tawny owl. The test buttons on
 the debug page and in the wizard still work. Set the hours, or switch them off, in the
 wizard's **Silent hours** step or under Settings → **Silent hours** on the debug page
-(the Servo card shows when they're active). The window can cross midnight; the times
+(the Servo card shows when they're active), or on the BirdBox Pro dashboard. The window can cross midnight; the times
 follow the **Time zone** setting (the wizard's Silent hours step, which offers your
-phone's time zone, or Settings → Location), because the app's container runs on UTC.
+phone's time zone, Settings → Location, or the dashboard), because the app's container runs on UTC.
 
 ## Birdsong
 

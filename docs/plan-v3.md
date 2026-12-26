@@ -220,7 +220,9 @@ join, without touching the network) and through the app and both pages. Not yet 
 for real: the hotspot itself, a phone's sign-in sheet, and joining from it, since
 doing that here would have taken the board off the network this was built over.
 
-## New settings (debug page and wizard; saved on the board, not Cloud variables)
+## New settings (debug page and wizard, saved on the board)
+
+`listen_mode`, `cloud_birdsong_enabled` and `cloud_servo_enabled` are also Cloud variables.
 
 | Setting | Default | |
 |---|---|---|

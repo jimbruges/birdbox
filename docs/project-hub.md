@@ -412,7 +412,7 @@ is hung, so scan it during setup.
 
 ![The BirdBox Pro dashboard](images/dashboard-pro-desktop.png)
 
-The full variable set is 32 variables, which needs the Maker plan or above. On the Free
+The full variable set is 42 variables, which needs the Maker plan or above. On the Free
 plan (5 variables per Thing) the wizard creates just the five the **BirdBox Free**
 dashboard uses, and every other setting lives on the board, in the wizard and the debug
 page. The repository's `docs/arduino-cloud.md` lists every variable if you'd rather add

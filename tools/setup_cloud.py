@@ -42,6 +42,17 @@ VARIABLES = {
     "hold_ms": ("INT", "READ_WRITE"),
     "servo_command": ("CHARSTRING", "READ_WRITE"),
     "debug_ui": ("STATUS", "READ_WRITE"),
+    # Silent hours, the other BirdBox and updates (v3)
+    "silent_hours": ("STATUS", "READ_WRITE"),
+    "silent_start": ("INT", "READ_WRITE"),
+    "silent_end": ("INT", "READ_WRITE"),
+    "timezone": ("CHARSTRING", "READ_WRITE"),
+    "listen_mode": ("CHARSTRING", "READ_WRITE"),
+    "cloud_birdsong_enabled": ("STATUS", "READ_WRITE"),
+    "cloud_servo_enabled": ("STATUS", "READ_WRITE"),
+    "travel_in_ms": ("INT", "READ_WRITE"),
+    "boost_db": ("FLOAT", "READ_WRITE"),
+    "auto_update": ("STATUS", "READ_WRITE"),
     # Printer (v2)
     "printer_enabled": ("STATUS", "READ_WRITE"),
     "print_each_detection": ("STATUS", "READ_WRITE"),
@@ -68,6 +79,23 @@ FREE_VARIABLES = ("last_species", "detections_today", "servo_enabled", "birdsong
 
 # Variables from older versions of the app.
 LEGACY = ("sweep_enabled", "out_position", "servo_position", "servo_angle", "sweep_degrees", "sweep_ms")
+
+# Drop-down choices, as (label, value). The app accepts any IANA time zone; a
+# drop-down of all 600 would be unusable, so this is a selection.
+HOURS = [(f"{hour:02d}:00", hour) for hour in range(24)]
+LISTEN_MODES = [("This box's microphone", "mic"), ("Another BirdBox", "cloud"), ("Both", "both")]
+TIMEZONES = [(zone.replace("_", " "), zone) for zone in (
+    "UTC", "Europe/London", "Europe/Dublin", "Europe/Lisbon", "Europe/Paris", "Europe/Madrid", "Europe/Rome",
+    "Europe/Berlin", "Europe/Amsterdam", "Europe/Zurich", "Europe/Stockholm", "Europe/Warsaw", "Europe/Athens",
+    "Europe/Helsinki", "America/New_York", "America/Chicago", "America/Denver", "America/Phoenix",
+    "America/Los_Angeles", "America/Toronto", "America/Sao_Paulo", "Africa/Johannesburg", "Asia/Dubai",
+    "Asia/Kolkata", "Asia/Singapore", "Asia/Tokyo", "Australia/Perth", "Australia/Sydney", "Pacific/Auckland")]
+
+
+def choices(pairs: list[tuple]) -> dict:
+    """Options for a Value Dropdown widget."""
+    return {"values": [{"label": label, "value": value} for label, value in pairs]}
+
 
 # Widgets as (type, title, variable, x, y, width, height, options) on the
 # 24-column desktop grid. The mobile layout is derived from the same order.
@@ -107,21 +135,32 @@ PRO_DASHBOARD = [
     ("Switch", "Range filter", "range_filter", 0, 25, 4, 4, {"showLabels": True}),
     ("Value", "Latitude", "latitude", 4, 25, 6, 4, {"decimals": 4}),
     ("Value", "Longitude", "longitude", 10, 25, 6, 4, {"decimals": 4}),
+    # Silent hours, the other BirdBox, updates
+    ("Switch", "Silent hours", "silent_hours", 0, 29, 4, 4, {"showLabels": True}),
+    ("Value Dropdown", "Quiet from", "silent_start", 4, 29, 6, 4, choices(HOURS)),
+    ("Value Dropdown", "Quiet until", "silent_end", 10, 29, 6, 4, choices(HOURS)),
+    ("Value Dropdown", "Time zone", "timezone", 16, 29, 8, 4, choices(TIMEZONES)),
+    ("Value Dropdown", "Birdsong comes from", "listen_mode", 0, 33, 8, 4, choices(LISTEN_MODES)),
+    ("Switch", "Other BirdBox: sings", "cloud_birdsong_enabled", 8, 33, 5, 4, {"showLabels": True}),
+    ("Switch", "Other BirdBox: bird moves", "cloud_servo_enabled", 13, 33, 6, 4, {"showLabels": True}),
+    ("Switch", "Automatic updates", "auto_update", 19, 33, 5, 4, {"showLabels": True}),
     # Calibration
-    ("Slider", "Servo speed (%)", "servo_speed", 0, 29, 6, 5, {"min": 10, "max": 100}),
-    ("Slider", "Travel at 100% (ms)", "travel_ms", 6, 29, 6, 5, {"min": 50, "max": 1500}),
-    ("Stepper", "Overrun (ms)", "home_overrun", 12, 29, 4, 5, {"min": 0, "max": 200, "step": 10}),
-    ("Slider", "Hold out (ms)", "hold_ms", 16, 29, 8, 5, {"min": 0, "max": 10000}),
-    ("Switch", "Debug UI", "debug_ui", 0, 34, 4, 4, {"showLabels": True}),
+    ("Slider", "Servo speed (%)", "servo_speed", 0, 37, 6, 5, {"min": 10, "max": 100}),
+    ("Slider", "Travel out at 100% (ms)", "travel_ms", 6, 37, 6, 5, {"min": 50, "max": 1500}),
+    ("Stepper", "Overrun (ms)", "home_overrun", 12, 37, 4, 5, {"min": 0, "max": 200, "step": 10}),
+    ("Slider", "Hold out (ms)", "hold_ms", 16, 37, 8, 5, {"min": 0, "max": 10000}),
+    ("Slider", "Travel in at 100% (ms, 0 = same as out)", "travel_in_ms", 0, 42, 10, 5, {"min": 0, "max": 3000}),
+    ("Slider", "Digital mic boost (dB)", "boost_db", 10, 42, 10, 5, {"min": 0, "max": 30}),
+    ("Switch", "Debug UI", "debug_ui", 20, 42, 4, 5, {"showLabels": True}),
     # Printer
-    ("Switch", "Printing", "printer_enabled", 4, 34, 4, 4, {"showLabels": True}),
-    ("Switch", "Print every detection", "print_each_detection", 8, 34, 4, 4, {"showLabels": True}),
-    ("Slider", "Daily summary at (hour, -1 = off)", "summary_hour", 12, 34, 12, 5, {"min": -1, "max": 23}),
-    ("Switch", "Card: picture", "card_picture", 0, 39, 5, 4, {"showLabels": True}),
-    ("Switch", "Card: song", "card_song", 5, 39, 5, 4, {"showLabels": True}),
-    ("Switch", "Card: description", "card_description", 10, 39, 5, 4, {"showLabels": True}),
-    ("Switch", "Description by local LLM", "card_llm", 15, 39, 5, 4, {"showLabels": True}),
-    ("Switch", "Card: credits", "card_credits", 20, 39, 4, 4, {"showLabels": True}),
+    ("Switch", "Printing", "printer_enabled", 0, 47, 6, 5, {"showLabels": True}),
+    ("Switch", "Print every detection", "print_each_detection", 6, 47, 6, 5, {"showLabels": True}),
+    ("Slider", "Daily summary at (hour, -1 = off)", "summary_hour", 12, 47, 12, 5, {"min": -1, "max": 23}),
+    ("Switch", "Card: picture", "card_picture", 0, 52, 5, 4, {"showLabels": True}),
+    ("Switch", "Card: song", "card_song", 5, 52, 5, 4, {"showLabels": True}),
+    ("Switch", "Card: description", "card_description", 10, 52, 5, 4, {"showLabels": True}),
+    ("Switch", "Description by local LLM", "card_llm", 15, 52, 5, 4, {"showLabels": True}),
+    ("Switch", "Card: credits", "card_credits", 20, 52, 4, 4, {"showLabels": True}),
 ]
 
 DASHBOARDS = {"free": ("BirdBox Free", FREE_DASHBOARD), "pro": ("BirdBox Pro", PRO_DASHBOARD)}

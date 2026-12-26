@@ -556,22 +556,22 @@ SETTINGS = {
     "min_confidence": (float, birds.min_confidence, 0.01, 0.99, 0.01, apply_min_confidence, "Detection", "Confidence threshold", "", True),
     "sensitivity": (float, birds.sensitivity, 0.5, 1.5, 0.05, apply_sensitivity, "Detection", "Sensitivity", "", True),
     "cooldown_seconds": (int, int(birds.cooldown_seconds), 0, 3600, 5, apply_cooldown, "Detection", "Per-species cooldown", "s", True),
-    "boost_db": (float, birds.gain_db, 0.0, 30.0, 0.5, apply_boost, "Detection", "Digital mic boost", "dB", False),
+    "boost_db": (float, birds.gain_db, 0.0, 30.0, 0.5, apply_boost, "Detection", "Digital mic boost", "dB", True),
     "range_filter": (bool, False, None, None, None, apply_location, "Location", "Range filter", "", True),
     "latitude": (float, 0.0, -90.0, 90.0, None, apply_location, "Location", "Latitude (north +)", "°", True),
     "longitude": (float, 0.0, -180.0, 180.0, None, apply_location, "Location", "Longitude (east +)", "°", True),
-    "timezone": (str, "UTC", None, None, None, apply_timezone, "Location", "Time zone (silent hours, daily summary, receipts)", "", False),
+    "timezone": (str, "UTC", None, None, None, apply_timezone, "Location", "Time zone (silent hours, daily summary, receipts)", "", True),
     "servo_enabled": (bool, True, None, None, None, apply_servo_enabled, "Bird box", "Bird moves", "", True),
     "birdsong_enabled": (bool, True, None, None, None, apply_birdsong_enabled, "Bird box", "Birdsong", "", True),
     "hold_for_song": (bool, True, None, None, None, apply_hold_for_song, "Bird box", "Stay out until the song ends (+0.3 s)", "", True),
-    "silent_hours": (bool, True, None, None, None, apply_logged("Silent hours"), "Silent hours", "Keep the bird still and quiet at night", "", False),
-    "silent_start": (int, 21, 0, 23, None, apply_logged("Silent hours start"), "Silent hours", "Quiet from", "", False),
-    "silent_end": (int, 7, 0, 23, None, apply_logged("Silent hours end"), "Silent hours", "Until", "", False),
+    "silent_hours": (bool, True, None, None, None, apply_logged("Silent hours"), "Silent hours", "Keep the bird still and quiet at night", "", True),
+    "silent_start": (int, 21, 0, 23, None, apply_logged("Silent hours start"), "Silent hours", "Quiet from", "", True),
+    "silent_end": (int, 7, 0, 23, None, apply_logged("Silent hours end"), "Silent hours", "Until", "", True),
     "servo_pin": (int, 9, 2, 13, None, apply_servo_pin, "Servo", "Signal pin", "", False),
     "servo_reverse": (bool, False, None, None, None, apply_servo_reverse, "Servo", "Reverse direction (bird goes in when it should come out)", "", False),
     "servo_speed": (int, 40, 10, 100, 1, apply_servo_speed, "Servo", "Speed", "%", True),
     "travel_ms": (int, 320, 50, 3000, 10, apply_travel_ms, "Servo", "Travel out (at 100%)", "ms", True),
-    "travel_in_ms": (int, 0, 0, 3000, 10, apply_travel_in_ms, "Servo", "Travel in (at 100%), 0 = same as out", "ms", False),
+    "travel_in_ms": (int, 0, 0, 3000, 10, apply_travel_in_ms, "Servo", "Travel in (at 100%), 0 = same as out", "ms", True),
     "home_overrun": (int, 30, 0, 1000, 5, apply_home_overrun, "Servo", "Overrun into stop", "ms", True),
     "hold_ms": (int, 500, 0, 30000, 100, apply_hold_ms, "Servo", "Hold out", "ms", True),
     "printer_enabled": (bool, True, None, None, None, apply_logged("Printing"), "Printer", "Printing on", "", True),
@@ -583,10 +583,10 @@ SETTINGS = {
     "card_credits": (bool, True, None, None, None, apply_logged("Card credits"), "Printer", "Card: picture and text credits", "", True),
     "summary_hour": (int, -1, -1, 23, 1, apply_logged("Daily summary hour"), "Printer", "Daily summary at (−1 = off)", "h", True),
     "scroll_size": (int, 10, 9, 13, None, apply_logged("Scroll line text size"), "Printer", "Scroll line text size", "px", False),
-    "listen_mode": (str, "mic", None, None, None, apply_listen_mode, "Listening", "Birdsong comes from", "", False),
+    "listen_mode": (str, "mic", None, None, None, apply_listen_mode, "Listening", "Birdsong comes from", "", True),
     "source_thing_id": (str, "", None, None, None, apply_source_thing, "Listening", "Sending BirdBox's Thing ID", "", False),
-    "cloud_birdsong_enabled": (bool, True, None, None, None, apply_logged("Other BirdBox's birds sing"), "Listening", "In Both mode, the other BirdBox's birds sing", "", False),
-    "cloud_servo_enabled": (bool, True, None, None, None, apply_logged("Other BirdBox's birds move the bird"), "Listening", "In Both mode, the other BirdBox's birds move the bird", "", False),
+    "cloud_birdsong_enabled": (bool, True, None, None, None, apply_logged("Other BirdBox's birds sing"), "Listening", "In Both mode, the other BirdBox's birds sing", "", True),
+    "cloud_servo_enabled": (bool, True, None, None, None, apply_logged("Other BirdBox's birds move the bird"), "Listening", "In Both mode, the other BirdBox's birds move the bird", "", True),
     "printer_port": (str, "serial", None, None, None, apply_printer_port, "Printer", "Connected to", "", False),
     "printer_uart": (int, 3, 1, 3, None, apply_printer_uart, "Printer", "Printer UART", "", False),
     "printer_baud": (int, 9600, 9600, 115200, None, apply_printer_baud, "Printer", "Serial speed", "baud", False),
@@ -615,7 +615,7 @@ SETTINGS = {
     "button4_hold_action": (str, "servo_cloud", None, None, None, apply_logged("Button 4 hold action"), "Buttons", "Button 4 held does", "", False),
     "button_cooldown_s": (int, 15, 15, 300, 1, apply_logged("Button rest after a press"), "Buttons", "Buttons rest after a press", "s", False),
     "button_long_press_s": (float, 2.0, 0.5, 10.0, 0.5, apply_button_long_press, "Buttons", "Hold this long to switch song or bird on/off (doesn't print)", "s", False),
-    "auto_update": (bool, True, None, None, None, apply_logged("Automatic updates"), "Updates", "Update automatically from GitHub (needs tools/update/install.sh)", "", False),
+    "auto_update": (bool, True, None, None, None, apply_logged("Automatic updates"), "Updates", "Update automatically from GitHub (needs tools/update/install.sh)", "", True),
     "debug_ui": (bool, True, None, None, None, apply_debug_ui, "Debug", "Debug UI", "", True),
 }
 SKETCH_SETTINGS = ("servo_pin", "servo_reverse", "servo_speed", "travel_ms", "travel_in_ms", "home_overrun", "hold_ms", "hold_for_song",
@@ -660,20 +660,23 @@ CHOICES = {
 }
 
 
-def _coerce(name: str, value: object) -> object:
-    """Cast to the setting's type and clamp to its range."""
+def _coerce(name: str, value: object, fallback: object = None) -> object:
+    """Cast to the setting's type and clamp to its range. A value that can't be used
+    (not a number, or not one of the choices) gives the fallback, or else the default."""
     kind, default, low, high = SETTINGS[name][:4]
+    if fallback is None:
+        fallback = default
     try:
         if kind is bool:
             value = value.strip().lower() in ("1", "true", "on", "yes") if isinstance(value, str) else bool(value)
         elif kind is str:
-            value = str(value).strip() or default
+            value = str(value).strip() or (fallback if name in CHOICES else default)
         else:
             value = kind(float(value))
     except (TypeError, ValueError):
-        return default
+        return fallback
     if name in CHOICES and str(value) not in CHOICES[name]:
-        return default
+        return fallback
     if low is not None:
         value = max(low, min(high, value))
     return value
@@ -690,7 +693,7 @@ def _run_handler(name: str) -> None:
 
 def change_setting(name: str, value: object, publish: bool) -> object:
     """Apply a setting, save it, and (from the debug UI) publish it to the Cloud."""
-    settings[name] = _coerce(name, value)
+    settings[name] = _coerce(name, value, fallback=settings[name])
     _run_handler(name)
     _save()
     if publish and SETTINGS[name][9]:
@@ -974,7 +977,12 @@ def run_command(client: object, value: str) -> None:
 
 
 def _from_cloud(name: str):
-    return lambda client, value: change_setting(name, value, publish=False)
+    def write(client: object, value: object) -> None:
+        kept = change_setting(name, value, publish=False)
+        if kept != value:                # clamped or refused: show the dashboard what's in use
+            logger.info(f"{name}: {value!r} from the Cloud isn't usable, using {kept!r}")
+            setattr(cloud, name, kept)
+    return write
 
 
 # CLOUD_WINS (the default): for a variable the Thing defines, the Cloud's stored
