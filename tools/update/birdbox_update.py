@@ -16,7 +16,9 @@ data/update-now). tools/update/install.sh sets them up. Each run:
 4. Restarts the app with arduino-app-cli if it was running, so the new Python and
    sketch are built and started. A changed sketch gets its build cache cleared.
 
-It writes data/update-status.json for the debug page after every check.
+It writes data/update-status.json for the debug page after every check. Only one run
+works at a time: an update waits for a check in progress, and a --check leaves it to
+the run already going (the installer's first check can meet the timer's).
 
     birdbox_update.py            check, and update if needed
     birdbox_update.py --check    only fetch and report, never change anything
@@ -25,6 +27,7 @@ It writes data/update-status.json for the debug page after every check.
 from __future__ import annotations
 
 import argparse
+import fcntl
 import json
 import os
 import pwd
@@ -104,6 +107,18 @@ def write_status(**fields) -> None:
     tmp.replace(STATUS_FILE)
 
 
+def take_lock(wait: bool) -> int | None:
+    """Lock the data folder for this run (released on exit), or None if another run has it."""
+    DATA.mkdir(exist_ok=True)
+    lock = os.open(DATA, os.O_RDONLY)
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX if wait else fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        os.close(lock)
+        return None
+    return lock
+
+
 def describe(rev: str) -> dict:
     sha, when, subject = git("log", "-1", "--format=%h%x00%ct%x00%s", rev).split("\0")
     return {"sha": sha, "date": int(when), "subject": subject}
@@ -174,6 +189,9 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--check", action="store_true", help="only fetch and report")
     args = parser.parse_args()
+    if take_lock(wait=not args.check) is None:
+        log("Another update check is already running, leaving it to that one")
+        return
     try:
         update(args.check)
     except (RuntimeError, OSError, subprocess.TimeoutExpired) as err:
