@@ -417,6 +417,7 @@
     { id: "listen", title: "Listening", render: stepListen },
     { id: "buzzer", title: "Buzzer", render: stepBuzzer },
     { id: "servo", title: "Servo and bird", render: stepServo },
+    { id: "silent", title: "Silent hours", render: stepSilent },
     { id: "buttons", title: "Buttons", render: stepButtons },
     { id: "printer", title: "Printer", render: stepPrinter },
     { id: "location", title: "Location", render: stepLocation },
@@ -749,6 +750,32 @@
     main.append(s1, s2, s3, s4);
   }
 
+  const browserTz = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone; } catch (_) { return ""; } })();
+  function stepSilent(main) {
+    const sil = status.silent || {};
+    const hh = (h) => String(h).padStart(2, "0") + ":00";
+    const now = h("div", {});
+    const summary = () => {
+      const on = val("silent_hours"), a = val("silent_start"), b = val("silent_end");
+      now.replaceChildren(!on ? check("warn", "Silent hours are off", "The bird moves and sings for every bird it hears, day and night.")
+        : a === b ? check("warn", "The quiet window is empty", "Pick different start and end times.")
+        : check("ok", `Quiet from ${hh(a)} until ${hh(b)}`, "Birds heard in that time are still logged, sent to Arduino Cloud and printed; the bird just stays in and the buzzer stays quiet."));
+    };
+    main.append(h("h2", {}, "Silent hours"),
+      h("p", { class: "lead" }, "So the BirdBox doesn't whirr and tweet through the night, the bird stays still and quiet between these hours. Owls and early blackbirds are still identified and logged. The test buttons here and on the debug page still work."),
+      control("silent_hours", { onchange: summary }),
+      control("silent_start", { onchange: summary }),
+      control("silent_end", { onchange: summary }),
+      now,
+      h("h3", {}, "Time zone"),
+      h("p", { class: "lead" }, `The hours follow this time zone (the daily summary and receipt times do too). The BirdBox thinks it's ${sil.board_time || "?"} now.`),
+      control("timezone", { label: "Time zone", onchange: () => go(current) }),
+      browserTz && browserTz !== val("timezone") && S.timezone && S.timezone.choices[browserTz]
+        ? h("div", { class: "row" }, btn(`Use this device's time zone (${browserTz.replace(/_/g, " ")})`, () => set("timezone", browserTz).then(() => go(current)), true))
+        : null);
+    summary();
+  }
+
   function stepButtons(main) {
     main.append(h("h2", {}, "Buttons"),
       h("p", { class: "lead" }, "Push buttons in the base print a bird card, the daily summary and more. Each one goes from a pin to GND. The enclosure has holes for four: buttons 1 and 2 are for this unit's birds, and the optional buttons 3 and 4 print another BirdBox's card and summary when listening is set to Both."),
@@ -1007,6 +1034,8 @@
           (val("listen_mode") !== "mic" ? ` (following ${(status.source && status.source.thing_name) || val("source_thing_id") || "nobody yet"})` : ""))),
         h("tr", {}, h("td", {}, "Buzzer"), h("td", {}, wizard.buzzer_found ? "Found" : "Not found")),
         h("tr", {}, h("td", {}, "Servo"), h("td", {}, `${pinName(val("servo_pin"))}, ${val("travel_ms")} ms travel out${val("travel_in_ms") ? `, ${val("travel_in_ms")} ms in` : ""} at ${val("servo_speed")}%${val("servo_reverse") ? ", reversed" : ""}`)),
+        h("tr", {}, h("td", {}, "Silent hours"), h("td", {}, val("silent_hours")
+          ? `Still and quiet from ${String(val("silent_start")).padStart(2, "0")}:00 to ${String(val("silent_end")).padStart(2, "0")}:00 (${val("timezone")})` : "Off: moves and sings day and night")),
         h("tr", {}, h("td", {}, "Buttons"), h("td", {}, [1, 2, 3, 4].map((n) => val(`button${n}_pin`) >= 0
           ? `${n}: ${pinName(val(`button${n}_pin`))} → ${fmtValue(`button${n}_action`, val(`button${n}_action`))}` : `${n}: not used`).join("; ")
           + `. Rest ${val("button_cooldown_s")} s after a press. Hold ${val("button_long_press_s")} s: ` + [1, 2, 3, 4].filter((n) => val(`button${n}_pin`) >= 0)
